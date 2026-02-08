@@ -1,0 +1,384 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>🎰 Polymarket Bot Dashboard</title>
+    <style>
+        :root {
+            --bg-primary: #0f0f23;
+            --bg-secondary: #1a1a2e;
+            --bg-card: #16213e;
+            --accent: #00d4ff;
+            --accent-green: #00ff88;
+            --accent-red: #ff4757;
+            --text-primary: #ffffff;
+            --text-secondary: #a0a0a0;
+            --border: #2a2a4a;
+        }
+        
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+        
+        body {
+            font-family: 'Segoe UI', system-ui, sans-serif;
+            background: var(--bg-primary);
+            color: var(--text-primary);
+            min-height: 100vh;
+        }
+        
+        .header {
+            background: linear-gradient(135deg, var(--bg-secondary), var(--bg-card));
+            padding: 1.5rem 2rem;
+            border-bottom: 1px solid var(--border);
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+        }
+        
+        .header h1 {
+            font-size: 1.8rem;
+            background: linear-gradient(90deg, var(--accent), var(--accent-green));
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+        }
+        
+        .status-badge {
+            padding: 0.5rem 1rem;
+            border-radius: 20px;
+            font-weight: 600;
+            font-size: 0.9rem;
+        }
+        
+        .status-active {
+            background: rgba(0, 255, 136, 0.2);
+            color: var(--accent-green);
+            border: 1px solid var(--accent-green);
+        }
+        
+        .status-inactive {
+            background: rgba(255, 71, 87, 0.2);
+            color: var(--accent-red);
+            border: 1px solid var(--accent-red);
+        }
+        
+        .container {
+            max-width: 1400px;
+            margin: 0 auto;
+            padding: 2rem;
+        }
+        
+        .grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+            gap: 1.5rem;
+            margin-bottom: 2rem;
+        }
+        
+        .card {
+            background: var(--bg-card);
+            border-radius: 12px;
+            padding: 1.5rem;
+            border: 1px solid var(--border);
+        }
+        
+        .card-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-bottom: 1rem;
+            padding-bottom: 0.5rem;
+            border-bottom: 1px solid var(--border);
+        }
+        
+        .card-title {
+            font-size: 1rem;
+            color: var(--text-secondary);
+            text-transform: uppercase;
+            letter-spacing: 1px;
+        }
+        
+        .stat-value {
+            font-size: 2.5rem;
+            font-weight: 700;
+            margin: 0.5rem 0;
+        }
+        
+        .stat-value.positive { color: var(--accent-green); }
+        .stat-value.negative { color: var(--accent-red); }
+        .stat-value.neutral { color: var(--accent); }
+        
+        .stat-label {
+            color: var(--text-secondary);
+            font-size: 0.9rem;
+        }
+        
+        table {
+            width: 100%;
+            border-collapse: collapse;
+        }
+        
+        th, td {
+            padding: 0.75rem;
+            text-align: left;
+            border-bottom: 1px solid var(--border);
+        }
+        
+        th {
+            color: var(--text-secondary);
+            font-weight: 500;
+            font-size: 0.85rem;
+            text-transform: uppercase;
+        }
+        
+        tr:hover {
+            background: rgba(0, 212, 255, 0.05);
+        }
+        
+        .pnl-positive { color: var(--accent-green); }
+        .pnl-negative { color: var(--accent-red); }
+        
+        .btn {
+            padding: 0.75rem 1.5rem;
+            border: none;
+            border-radius: 8px;
+            cursor: pointer;
+            font-weight: 600;
+            transition: all 0.2s;
+        }
+        
+        .btn-stop {
+            background: var(--accent-red);
+            color: white;
+        }
+        
+        .btn-resume {
+            background: var(--accent-green);
+            color: black;
+        }
+        
+        .btn:hover {
+            opacity: 0.8;
+            transform: translateY(-2px);
+        }
+        
+        .controls {
+            display: flex;
+            gap: 1rem;
+            margin-bottom: 2rem;
+        }
+        
+        .refresh-time {
+            color: var(--text-secondary);
+            font-size: 0.85rem;
+        }
+        
+        @keyframes pulse {
+            0%, 100% { opacity: 1; }
+            50% { opacity: 0.5; }
+        }
+        
+        .loading {
+            animation: pulse 1.5s infinite;
+        }
+    </style>
+</head>
+<body>
+    <header class="header">
+        <h1>🎰 Polymarket Bot</h1>
+        <div>
+            <span id="status-badge" class="status-badge status-active">● ACTIVE</span>
+        </div>
+    </header>
+    
+    <div class="container">
+        <div class="controls">
+            <button id="btn-stop" class="btn btn-stop" onclick="controlBot('stop')">⏹ Stop</button>
+            <button id="btn-resume" class="btn btn-resume" onclick="controlBot('resume')">▶ Resume</button>
+            <span class="refresh-time">Auto-refresh: <span id="last-update">-</span></span>
+        </div>
+        
+        <div class="grid">
+            <div class="card">
+                <div class="card-header">
+                    <span class="card-title">💰 Total P&L</span>
+                </div>
+                <div id="total-pnl" class="stat-value neutral">$0.00</div>
+                <div class="stat-label">Realized + Unrealized</div>
+            </div>
+            
+            <div class="card">
+                <div class="card-header">
+                    <span class="card-title">📊 Win Rate</span>
+                </div>
+                <div id="win-rate" class="stat-value neutral">0%</div>
+                <div class="stat-label" id="win-loss">0 wins / 0 losses</div>
+            </div>
+            
+            <div class="card">
+                <div class="card-header">
+                    <span class="card-title">📍 Positions</span>
+                </div>
+                <div id="positions-count" class="stat-value neutral">0</div>
+                <div class="stat-label" id="exposure">Exposure: $0.00</div>
+            </div>
+            
+            <div class="card">
+                <div class="card-header">
+                    <span class="card-title">🔄 Trades</span>
+                </div>
+                <div id="trades-count" class="stat-value neutral">0</div>
+                <div class="stat-label" id="avg-trade">Avg: $0.00</div>
+            </div>
+        </div>
+        
+        <div class="card" style="margin-bottom: 2rem;">
+            <div class="card-header">
+                <span class="card-title">📍 Open Positions</span>
+            </div>
+            <table>
+                <thead>
+                    <tr>
+                        <th>Market</th>
+                        <th>Side</th>
+                        <th>Size</th>
+                        <th>Entry</th>
+                        <th>Current</th>
+                        <th>P&L</th>
+                    </tr>
+                </thead>
+                <tbody id="positions-table">
+                    <tr><td colspan="6" style="text-align: center; color: var(--text-secondary);">No open positions</td></tr>
+                </tbody>
+            </table>
+        </div>
+        
+        <div class="card">
+            <div class="card-header">
+                <span class="card-title">📜 Recent Trades</span>
+            </div>
+            <table>
+                <thead>
+                    <tr>
+                        <th>Market</th>
+                        <th>Side</th>
+                        <th>P&L</th>
+                        <th>Closed At</th>
+                    </tr>
+                </thead>
+                <tbody id="trades-table">
+                    <tr><td colspan="4" style="text-align: center; color: var(--text-secondary);">No trades yet</td></tr>
+                </tbody>
+            </table>
+        </div>
+    </div>
+    
+    <script>
+        const API_BASE = '';
+        
+        async function fetchData() {
+            try {
+                const [status, positions, stats, trades] = await Promise.all([
+                    fetch(`${API_BASE}/api/status`).then(r => r.json()),
+                    fetch(`${API_BASE}/api/positions`).then(r => r.json()),
+                    fetch(`${API_BASE}/api/stats`).then(r => r.json()),
+                    fetch(`${API_BASE}/api/trades`).then(r => r.json()),
+                ]);
+                
+                updateUI(status, positions, stats, trades);
+            } catch (error) {
+                console.error('Fetch error:', error);
+            }
+        }
+        
+        function updateUI(status, positions, stats, trades) {
+            // Status badge
+            const badge = document.getElementById('status-badge');
+            if (status.active) {
+                badge.className = 'status-badge status-active';
+                badge.textContent = '● ACTIVE';
+            } else {
+                badge.className = 'status-badge status-inactive';
+                badge.textContent = '● STOPPED';
+            }
+            
+            // Stats
+            const pnl = stats.total_pnl || 0;
+            const pnlEl = document.getElementById('total-pnl');
+            pnlEl.textContent = `$${pnl.toFixed(2)}`;
+            pnlEl.className = `stat-value ${pnl >= 0 ? 'positive' : 'negative'}`;
+            
+            document.getElementById('win-rate').textContent = stats.win_rate || '0%';
+            document.getElementById('win-loss').textContent = `${stats.wins || 0} wins / ${stats.losses || 0} losses`;
+            document.getElementById('trades-count').textContent = stats.trades_count || 0;
+            document.getElementById('avg-trade').textContent = `Avg: $${(stats.avg_trade || 0).toFixed(2)}`;
+            
+            document.getElementById('positions-count').textContent = positions.count || 0;
+            document.getElementById('exposure').textContent = `Exposure: $${(status.total_exposure || 0).toFixed(2)}`;
+            
+            // Positions table
+            const posTable = document.getElementById('positions-table');
+            if (positions.positions && positions.positions.length > 0) {
+                posTable.innerHTML = positions.positions.map(p => `
+                    <tr>
+                        <td>${p.market}</td>
+                        <td>${p.side}</td>
+                        <td>$${p.size.toFixed(2)}</td>
+                        <td>${p.entry_price.toFixed(3)}</td>
+                        <td>${p.current_price.toFixed(3)}</td>
+                        <td class="${p.unrealized_pnl >= 0 ? 'pnl-positive' : 'pnl-negative'}">
+                            $${p.unrealized_pnl.toFixed(2)} (${p.unrealized_pnl_pct.toFixed(1)}%)
+                        </td>
+                    </tr>
+                `).join('');
+            } else {
+                posTable.innerHTML = '<tr><td colspan="6" style="text-align: center; color: var(--text-secondary);">No open positions</td></tr>';
+            }
+            
+            // Trades table
+            const tradesTable = document.getElementById('trades-table');
+            if (trades.trades && trades.trades.length > 0) {
+                tradesTable.innerHTML = trades.trades.map(t => `
+                    <tr>
+                        <td>${t.market}</td>
+                        <td>${t.side}</td>
+                        <td class="${t.realized_pnl >= 0 ? 'pnl-positive' : 'pnl-negative'}">
+                            $${t.realized_pnl.toFixed(2)}
+                        </td>
+                        <td>${t.closed_at ? new Date(t.closed_at).toLocaleString() : '-'}</td>
+                    </tr>
+                `).join('');
+            } else {
+                tradesTable.innerHTML = '<tr><td colspan="4" style="text-align: center; color: var(--text-secondary);">No trades yet</td></tr>';
+            }
+            
+            // Update time
+            document.getElementById('last-update').textContent = new Date().toLocaleTimeString();
+        }
+        
+        async function controlBot(action) {
+            try {
+                const response = await fetch(`${API_BASE}/api/control`, {
+                    method: 'POST',
+                    headers: {'Content-Type': 'application/json'},
+                    body: JSON.stringify({action}),
+                });
+                const result = await response.json();
+                alert(result.message);
+                fetchData();
+            } catch (error) {
+                alert('Error: ' + error.message);
+            }
+        }
+        
+        // Initial fetch
+        fetchData();
+        
+        // Auto-refresh every 5 seconds
+        setInterval(fetchData, 5000);
+    </script>
+</body>
+</html>
