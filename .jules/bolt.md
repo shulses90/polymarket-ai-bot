@@ -1,0 +1,3 @@
+## 2026-02-14 - Parallelize position updates in TradeManager with concurrency control
+**Learning:** While parallelizing independent I/O operations (like API calls) significantly improves performance, unbounded concurrency can lead to rate limiting from external providers. A balanced approach using `asyncio.Semaphore` provides the performance benefits of parallel execution while maintaining system stability and staying within API limits.
+**Action:** Implement `asyncio.gather` combined with `asyncio.Semaphore` for high-frequency operations involving external APIs, such as portfolio price updates. This reduced the update latency from O(N) to O(latency / max_concurrent).
