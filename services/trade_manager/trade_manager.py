@@ -259,9 +259,50 @@ class TradeManager:
                 error_message=str(e)
             )
     
+    async def _update_single_position(self, position: Position) -> bool:
+        """
+        Met à jour une seule position et vérifie les conditions de sortie.
+
+        Returns:
+            True si la position a été fermée, False sinon.
+        """
+        # Récupérer le prix actuel
+        if not self.dry_run:
+            try:
+                current_price = await self.clob.get_midpoint(position.token_id)
+                if current_price:
+                    position.current_price = current_price
+            except Exception as e:
+                self.logger.error(f"Error fetching midpoint for {position.id}: {e}")
+
+        # Mettre à jour P&L non réalisé
+        position.unrealized_pnl = (
+            position.current_price - position.avg_entry_price
+        ) * position.size
+
+        # Mettre à jour le state
+        await self.state.update_position(position)
+
+        # Vérifier trailing stop
+        current_profit = position.unrealized_pnl
+        floor = self.state.get_trailing_floor(position.id)
+
+        if current_profit < floor:
+            # Trailing stop déclenché
+            self.logger.info(
+                f"Trailing stop triggered for {position.id}: "
+                f"profit={current_profit:.2f}, floor={floor:.2f}"
+            )
+            await self.close_position(position.id, reason="trailing_stop")
+            return True
+        else:
+            # Mettre à jour le trailing floor
+            await self.state.update_trailing_stop(position.id, current_profit)
+            return False
+
     async def check_and_update_positions(self) -> Dict[str, Any]:
         """
-        Vérifie et met à jour toutes les positions ouvertes.
+        Vérifie et met à jour toutes les positions ouvertes en parallèle.
         
         - Met à jour les prix actuels
         - Vérifie les trailing stops
@@ -272,41 +313,19 @@ class TradeManager:
         if not positions:
             return {"checked": 0, "closed": 0}
         
-        closed_count = 0
+        # Limiter le nombre de requêtes parallèles pour éviter le rate limiting
+        semaphore = asyncio.Semaphore(5)
         
-        for position in positions:
-            # Récupérer le prix actuel
-            if not self.dry_run:
-                try:
-                    current_price = await self.clob.get_midpoint(position.token_id)
-                    if current_price:
-                        position.current_price = current_price
-                except:
-                    pass
-            
-            # Mettre à jour P&L non réalisé
-            position.unrealized_pnl = (
-                position.current_price - position.avg_entry_price
-            ) * position.size
-            
-            # Mettre à jour le state
-            await self.state.update_position(position)
-            
-            # Vérifier trailing stop
-            current_profit = position.unrealized_pnl
-            floor = self.state.get_trailing_floor(position.id)
-            
-            if current_profit < floor:
-                # Trailing stop déclenché
-                self.logger.info(
-                    f"Trailing stop triggered for {position.id}: "
-                    f"profit={current_profit:.2f}, floor={floor:.2f}"
-                )
-                await self.close_position(position.id, reason="trailing_stop")
-                closed_count += 1
-            else:
-                # Mettre à jour le trailing floor
-                await self.state.update_trailing_stop(position.id, current_profit)
+        async def update_with_semaphore(p):
+            async with semaphore:
+                return await self._update_single_position(p)
+
+        # Exécuter les mises à jour en parallèle pour plus de performance
+        # Réduit le temps total de O(N * latency) à O(latency / max_concurrent)
+        tasks = [update_with_semaphore(p) for p in positions]
+        results = await asyncio.gather(*tasks)
+
+        closed_count = sum(1 for r in results if r)
         
         return {
             "checked": len(positions),
