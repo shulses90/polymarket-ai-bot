@@ -274,16 +274,29 @@ class TradeManager:
         
         closed_count = 0
         
+        # Fetch current prices in parallel (Optimization ⚡)
+        if not self.dry_run:
+            try:
+                # Use semaphore to avoid rate limits
+                price_semaphore = asyncio.Semaphore(5)
+
+                async def fetch_price(pos: Position):
+                    async with price_semaphore:
+                        return await self.clob.get_midpoint(pos.token_id)
+
+                midpoint_tasks = [fetch_price(p) for p in positions]
+                # return_exceptions=True ensures one failure doesn't block all updates
+                current_prices = await asyncio.gather(*midpoint_tasks, return_exceptions=True)
+
+                for position, current_price in zip(positions, current_prices):
+                    if isinstance(current_price, (int, float)) and current_price > 0:
+                        position.current_price = float(current_price)
+                    elif isinstance(current_price, Exception):
+                        self.logger.error(f"Failed to fetch price for {position.token_id}: {current_price}")
+            except Exception as e:
+                self.logger.error(f"Unexpected error in parallel price fetching: {e}")
+
         for position in positions:
-            # Récupérer le prix actuel
-            if not self.dry_run:
-                try:
-                    current_price = await self.clob.get_midpoint(position.token_id)
-                    if current_price:
-                        position.current_price = current_price
-                except:
-                    pass
-            
             # Mettre à jour P&L non réalisé
             position.unrealized_pnl = (
                 position.current_price - position.avg_entry_price
