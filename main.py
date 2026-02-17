@@ -139,10 +139,18 @@ class PolymarketBot:
             if signal_result.signals:
                 self.logger.info(f"Generated {len(signal_result.signals)} signals")
                 
+                # Créer un lookup pour les marchés afin de les passer au trade_manager
+                market_lookup = {m.id: m for m in scan_result.markets}
+
                 # Étape 3: Exécuter les trades
                 self.logger.info("Step 3: Executing trades...")
                 for signal in signal_result.signals:
-                    result = await self.trade_manager.execute_signal(signal)
+                    market = market_lookup.get(signal.market_id)
+                    if not market:
+                        self.logger.warning(f"Market {signal.market_id} not found for signal {signal.id}")
+                        continue
+
+                    result = await self.trade_manager.execute_signal(signal, market)
                     if result.success:
                         stats["trades_executed"] += 1
                         self.logger.info(f"Trade executed: {signal.market_id}")

@@ -14,7 +14,7 @@ import uuid
 from services.polymarket.clob_client import CLOBAPIClient
 from services.state_manager import StateManager
 from config.config import get_trading_config, get_app_config
-from config.models import Signal, Order, Position, OrderSide, OrderType, PositionStatus
+from config.models import Signal, Order, Position, OrderSide, OrderType, PositionStatus, Market
 
 logger = logging.getLogger(__name__)
 
@@ -53,19 +53,20 @@ class TradeManager:
         self.logger = logging.getLogger("trade_manager")
         self.dry_run = self.app_config.DRY_RUN
     
-    async def execute_signal(self, signal: Signal) -> TradeResult:
+    async def execute_signal(self, signal: Signal, market: Market) -> TradeResult:
         """
         Exécute un signal de trading.
         
         Args:
             signal: Le signal à exécuter
+            market: Le marché concerné
         
         Returns:
             TradeResult avec l'ordre et la position créée
         """
         start_time = datetime.now()
         
-        self.logger.info(f"Executing signal: {signal.id}")
+        self.logger.info(f"Executing signal: {signal.id} for market: {market.question}")
         
         # Vérifier si le signal est encore valide
         if datetime.now() > signal.expires_at:
@@ -77,7 +78,7 @@ class TradeManager:
         # Vérifier les limites de risque
         can_trade, reason = self.state.can_open_position(
             size_usdc=signal.recommended_size_usdc,
-            category="default",  # TODO: récupérer la catégorie du marché
+            category=market.category.value,
         )
         
         if not can_trade:
@@ -88,7 +89,7 @@ class TradeManager:
         
         try:
             # Créer l'ordre
-            order = await self._place_order(signal)
+            order = await self._place_order(signal, market)
             
             if order is None:
                 return TradeResult(
@@ -97,7 +98,7 @@ class TradeManager:
                 )
             
             # Créer la position
-            position = self._create_position_from_order(order, signal)
+            position = self._create_position_from_order(order, signal, market)
             
             # Enregistrer dans le state
             await self.state.add_position(position)
@@ -123,9 +124,12 @@ class TradeManager:
                 error_message=str(e)
             )
     
-    async def _place_order(self, signal: Signal) -> Optional[Order]:
+    async def _place_order(self, signal: Signal, market: Market) -> Optional[Order]:
         """Place l'ordre sur Polymarket"""
         
+        # Déterminer le token_id depuis le market
+        token_id = market.token_yes_id if signal.is_yes else market.token_no_id
+
         if self.dry_run:
             # Mode simulation - créer un ordre fictif
             return Order(
@@ -133,7 +137,7 @@ class TradeManager:
                 market_id=signal.market_id,
                 side=signal.action,
                 order_type=OrderType.LIMIT,
-                token_id=f"token_{'yes' if signal.is_yes else 'no'}",
+                token_id=token_id,
                 is_yes=signal.is_yes,
                 price=signal.entry_price,
                 size=signal.recommended_size_usdc,
@@ -146,10 +150,6 @@ class TradeManager:
         
         # Mode réel - appeler l'API
         try:
-            # Déterminer le token_id (nécessite les infos du marché)
-            # TODO: Récupérer le vrai token_id depuis le market
-            token_id = "real_token_id"  # Placeholder
-            
             result = await self.clob.place_order(
                 token_id=token_id,
                 side=signal.action,
@@ -180,12 +180,13 @@ class TradeManager:
         self,
         order: Order,
         signal: Signal,
+        market: Market,
     ) -> Position:
         """Crée une position à partir d'un ordre exécuté"""
         return Position(
             id=f"pos_{uuid.uuid4().hex[:8]}",
             market_id=order.market_id,
-            market_question="",  # TODO: récupérer depuis le marché
+            market_question=market.question,
             is_yes=order.is_yes,
             token_id=order.token_id,
             size=order.filled_size / order.price,  # Nombre de tokens
@@ -316,16 +317,25 @@ class TradeManager:
     async def execute_multiple_signals(
         self,
         signals: List[Signal],
+        markets: List[Market],
         max_concurrent: int = 2,
     ) -> List[TradeResult]:
         """
-        Exécute plusieurs signaux.
+        Exécute plusieurs signaux en parallèle.
         """
         semaphore = asyncio.Semaphore(max_concurrent)
+        market_lookup = {m.id: m for m in markets}
         
         async def execute_with_semaphore(signal: Signal) -> TradeResult:
+            market = market_lookup.get(signal.market_id)
+            if not market:
+                return TradeResult(
+                    success=False,
+                    error_message=f"Market {signal.market_id} not found for signal"
+                )
+
             async with semaphore:
-                return await self.execute_signal(signal)
+                return await self.execute_signal(signal, market)
         
         tasks = [execute_with_semaphore(s) for s in signals]
         return await asyncio.gather(*tasks)
