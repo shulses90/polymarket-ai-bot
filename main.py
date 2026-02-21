@@ -141,11 +141,16 @@ class PolymarketBot:
                 
                 # Étape 3: Exécuter les trades
                 self.logger.info("Step 3: Executing trades...")
-                for signal in signal_result.signals:
-                    result = await self.trade_manager.execute_signal(signal)
+                # Bolt ⚡: Execute multiple signals in parallel to optimize execution speed
+                results = await self.trade_manager.execute_multiple_signals(
+                    signal_result.signals,
+                    max_concurrent=2
+                )
+
+                for result in results:
                     if result.success:
                         stats["trades_executed"] += 1
-                        self.logger.info(f"Trade executed: {signal.market_id}")
+                        self.logger.info(f"Trade executed: {result.order.market_id if result.order else 'unknown'}")
                     else:
                         self.logger.warning(f"Trade failed: {result.error_message}")
             
