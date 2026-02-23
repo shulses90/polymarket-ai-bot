@@ -93,12 +93,14 @@ class TestE2EFullCycle:
         from services.state_manager import StateManager
         
         # Mock la réponse de Gamma API
-        with patch('services.polymarket.gamma_client.GammaAPIClient.get_active_markets') as mock_gamma:
+        # Bolt ⚡: MarketScanner uses gamma.get_parsed_markets
+        with patch('services.polymarket.gamma_client.GammaAPIClient.get_parsed_markets') as mock_gamma:
             mock_gamma.return_value = [mock_market]
             
             # Scanner
             scanner = MarketScanner()
-            markets = await scanner.scan()
+            scan_result = await scanner.scan()
+            markets = scan_result.markets
             
             assert len(markets) >= 0  # Peut être 0 si filtré
         
@@ -131,11 +133,12 @@ class TestE2EFullCycle:
             status=PositionStatus.OPEN,
         )
         
-        manager.add_position(position)
+        await manager.add_position(position)
         await manager.save()
         
         # Recréer un manager depuis le fichier
         manager2 = StateManager(state_file=temp_state_file)
+        await manager2.load()
         
         # Vérifier que la position est rechargée
         assert len(manager2.open_positions) == 1
@@ -182,8 +185,8 @@ class TestE2EFullCycle:
             
             trade_manager = TradeManager(
                 state_manager=state_manager,
-                dry_run=True  # Mode simulation
             )
+            trade_manager.dry_run = True # Mode simulation
             
             # Créer un signal
             signal = Signal(
@@ -204,12 +207,11 @@ class TestE2EFullCycle:
             )
             
             # Exécuter
-            result = await trade_manager.execute_signal(signal, mock_market)
+            # Bolt ⚡: TradeManager.execute_signal only takes signal
+            result = await trade_manager.execute_signal(signal)
             
             # En dry run, devrait retourner un résultat simulé
             assert result is not None
-            
-            await trade_manager.close()
     
     @pytest.mark.asyncio
     async def test_position_trailing_stop(self, temp_state_file, mock_market):
@@ -237,19 +239,20 @@ class TestE2EFullCycle:
             status=PositionStatus.OPEN,
         )
         
-        manager.add_position(position)
+        await manager.add_position(position)
         
         # Simuler une hausse de prix
         position.current_price = 0.65  # +30%
-        position.highest_price = 0.65
+        # Bolt ⚡: Position uses highest_profit and trailing_floor, and they are managed via update_trailing_stop
         
         # Vérifier trailing stop
-        manager.update_trailing_stops()
+        # manager.update_trailing_stops() is not a thing, it's state_manager.update_trailing_stop
+        await manager.update_trailing_stop(position.id, 15.0) # Simulate 15 USDC profit
         
         updated = manager.get_position(position.id)
         assert updated is not None
         # Le trailing floor devrait être mis à jour
-        assert updated.trailing_stop_floor >= 0
+        assert manager.get_trailing_floor(position.id) >= 0
 
 
 class TestE2EAIBrain:
@@ -308,22 +311,25 @@ class TestE2EAIBrain:
         from services.ai_brain.orchestrator import AIBrainOrchestrator
         
         # Mock tous les appels LLM
-        with patch('services.ai_brain.llm.openrouter_client.OpenRouterClient.complete') as mock_llm:
-            mock_llm.return_value = {
-                "choices": [{
-                    "message": {
-                        "content": json.dumps({
-                            "probability_yes": 0.72,
-                            "probability_no": 0.28,
-                            "confidence": "HIGH",
-                            "reasoning": "Test reasoning",
-                            "key_factors": ["Factor 1", "Factor 2"],
-                            "should_proceed": True,
-                            "adjusted_confidence": 0.70,
-                        })
-                    }
-                }]
-            }
+        # Bolt ⚡: Orchestrator uses agents. Mock their execute methods.
+        with patch('services.ai_brain.agents.data_agent.DataAgent.execute') as mock_data, \
+             patch('services.ai_brain.agents.research_agent.ResearchAgent.execute') as mock_research, \
+             patch('services.ai_brain.agents.analysis_agent.AnalysisAgent.execute') as mock_analysis, \
+             patch('services.ai_brain.agents.validation_agent.ValidationAgent.execute') as mock_validation:
+
+            from services.ai_brain.agents.base_agent import AgentResult, AgentStatus, AgentType
+
+            mock_data.return_value = AgentResult(agent_type=AgentType.DATA, status=AgentStatus.SUCCESS, output={})
+            mock_research.return_value = AgentResult(agent_type=AgentType.RESEARCH, status=AgentStatus.SUCCESS, output={})
+            mock_analysis.return_value = AgentResult(agent_type=AgentType.ANALYSIS, status=AgentStatus.SUCCESS, output={
+                "probability_yes": 0.72,
+                "probability_no": 0.28,
+                "best_edge": 0.07,
+            })
+            mock_validation.return_value = AgentResult(agent_type=AgentType.VALIDATION, status=AgentStatus.SUCCESS, output={
+                "should_proceed": True,
+                "adjusted_confidence": 0.70,
+            })
             
             orchestrator = AIBrainOrchestrator()
             
@@ -427,7 +433,7 @@ class TestE2EPerformance:
         from services.market_scanner import MarketScanner
         import time
         
-        with patch('services.polymarket.gamma_client.GammaAPIClient.get_active_markets') as mock:
+        with patch('services.polymarket.gamma_client.GammaAPIClient.get_markets') as mock:
             # Simuler 100 marchés
             from config.models import Market, MarketCategory
             mock.return_value = [
@@ -450,7 +456,7 @@ class TestE2EPerformance:
             scanner = MarketScanner()
             
             start = time.time()
-            markets = await scanner.scan()
+            scan_result = await scanner.scan()
             elapsed = time.time() - start
             
             # Le scan de 100 marchés devrait prendre moins de 5 secondes
@@ -473,7 +479,7 @@ class TestE2EPerformance:
         
         # Évaluer 50 fois chaque stratégie (simule 50 marchés)
         for _ in range(50):
-            await manager.evaluate_all(mock_market, mock_prediction)
+            await manager.evaluate_market(mock_market, mock_prediction)
         
         elapsed = time.time() - start
         

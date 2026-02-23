@@ -44,7 +44,7 @@ class TelegramHandler:
         
         self.bot: Optional[Bot] = None
         self.application = None
-        self.admin_chat_id = self.config.TG_ADMIN_CHAT_ID
+        self.admin_chat_id = self.config.ADMIN_CHAT_ID
         
         self.logger = logging.getLogger("telegram")
         self._callbacks: Dict[str, Callable] = {}
@@ -57,13 +57,13 @@ class TelegramHandler:
         if not TELEGRAM_AVAILABLE:
             return False
         
-        if not self.config.TG_BOT_TOKEN:
+        if not self.config.BOT_TOKEN:
             self.logger.warning("No Telegram token configured")
             return False
         
         try:
             self.application = Application.builder().token(
-                self.config.TG_BOT_TOKEN
+                self.config.BOT_TOKEN
             ).build()
             
             self.bot = self.application.bot
