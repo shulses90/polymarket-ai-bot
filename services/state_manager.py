@@ -27,6 +27,9 @@ class TradingState:
     # Positions ouvertes
     positions: Dict[str, Position] = field(default_factory=dict)
     
+    # Positions fermées (historique)
+    closed_positions: List[Position] = field(default_factory=list)
+
     # Ordres en cours
     pending_orders: Dict[str, Order] = field(default_factory=dict)
     
@@ -140,6 +143,10 @@ class StateManager:
                 k: self._position_to_dict(v) 
                 for k, v in state.positions.items()
             },
+            "closed_positions": [
+                self._position_to_dict(v)
+                for v in state.closed_positions
+            ],
             "pending_orders": {
                 k: self._order_to_dict(v)
                 for k, v in state.pending_orders.items()
@@ -169,9 +176,62 @@ class StateManager:
         """Reconstruit l'état depuis un dict"""
         state = TradingState()
         
-        # Positions (version simplifiée)
-        state.positions = {}  # TODO: Reconstruire les objets Position
-        state.pending_orders = {}
+        # Positions
+        positions_data = data.get("positions", {})
+        for pos_id, pos_dict in positions_data.items():
+            state.positions[pos_id] = Position(
+                id=pos_dict["id"],
+                market_id=pos_dict["market_id"],
+                market_question=pos_dict["market_question"],
+                is_yes=pos_dict["is_yes"],
+                token_id=pos_dict["token_id"],
+                size=pos_dict["size"],
+                avg_entry_price=pos_dict["avg_entry_price"],
+                cost_basis=pos_dict["cost_basis"],
+                current_price=pos_dict["current_price"],
+                unrealized_pnl=pos_dict["unrealized_pnl"],
+                realized_pnl=pos_dict["realized_pnl"],
+                status=PositionStatus(pos_dict["status"]),
+                opened_at=datetime.fromisoformat(pos_dict["opened_at"]),
+                strategy=pos_dict.get("strategy", ""),
+            )
+
+        # Closed Positions
+        closed_data = data.get("closed_positions", [])
+        for pos_dict in closed_data:
+            state.closed_positions.append(Position(
+                id=pos_dict["id"],
+                market_id=pos_dict["market_id"],
+                market_question=pos_dict["market_question"],
+                is_yes=pos_dict["is_yes"],
+                token_id=pos_dict["token_id"],
+                size=pos_dict["size"],
+                avg_entry_price=pos_dict["avg_entry_price"],
+                cost_basis=pos_dict["cost_basis"],
+                current_price=pos_dict["current_price"],
+                unrealized_pnl=pos_dict["unrealized_pnl"],
+                realized_pnl=pos_dict["realized_pnl"],
+                status=PositionStatus(pos_dict["status"]),
+                opened_at=datetime.fromisoformat(pos_dict["opened_at"]),
+                closed_at=datetime.fromisoformat(pos_dict["closed_at"]) if pos_dict.get("closed_at") else None,
+                strategy=pos_dict.get("strategy", ""),
+            ))
+
+        # Pending orders
+        orders_data = data.get("pending_orders", {})
+        for order_id, order_dict in orders_data.items():
+            state.pending_orders[order_id] = Order(
+                id=order_dict["id"],
+                market_id=order_dict["market_id"],
+                side=OrderSide(order_dict["side"]),
+                order_type=OrderType(order_dict["order_type"]),
+                token_id=order_dict["token_id"],
+                is_yes=order_dict["is_yes"],
+                price=order_dict["price"],
+                size=order_dict["size"],
+                status=order_dict["status"],
+                created_at=datetime.fromisoformat(order_dict["created_at"]),
+            )
         
         state.realized_pnl = data.get("realized_pnl", 0.0)
         state.unrealized_pnl = data.get("unrealized_pnl", 0.0)
@@ -275,6 +335,11 @@ class StateManager:
                 if abs(realized_pnl) >= self.trading_config.LOSS_THRESHOLD_FOR_COOLDOWN:
                     self._activate_cooldown()
             
+            # Ajouter à l'historique
+            self.state.closed_positions.append(position)
+            if len(self.state.closed_positions) > 100:
+                self.state.closed_positions.pop(0)
+
             # Supprimer des positions actives
             del self.state.positions[position_id]
             
@@ -304,6 +369,11 @@ class StateManager:
         """Liste des positions ouvertes"""
         return list(self.state.positions.values())
     
+    @property
+    def closed_positions(self) -> List[Position]:
+        """Liste des positions fermées"""
+        return self.state.closed_positions
+
     @property
     def total_exposure(self) -> float:
         """Exposition totale actuelle"""

@@ -111,9 +111,9 @@ class DashboardServer:
             return {
                 "active": self._bot_active,
                 "session_start": state.session_start.isoformat() if state.session_start else None,
-                "open_positions": len(state.open_positions),
-                "total_exposure": state.total_current_exposure,
-                "in_cooldown": state.is_in_global_cooldown,
+                "open_positions": len(self.state_manager.open_positions),
+                "total_exposure": self.state_manager.total_exposure,
+                "in_cooldown": self.state_manager.is_cooldown_active(),
                 "last_update": datetime.now().isoformat(),
             }
         return {
@@ -138,7 +138,7 @@ class DashboardServer:
                     "entry_price": pos.avg_entry_price,
                     "current_price": pos.current_price,
                     "unrealized_pnl": pos.unrealized_pnl,
-                    "unrealized_pnl_pct": pos.unrealized_pnl_pct,
+                    "unrealized_pnl_pct": pos.pnl_percent,
                 })
             return {"positions": positions, "count": len(positions)}
         return {"positions": [], "count": 0}
@@ -146,7 +146,7 @@ class DashboardServer:
     def _get_stats(self) -> Dict[str, Any]:
         """Récupère les statistiques"""
         if self.state_manager:
-            stats = self.state_manager.get_session_stats()
+            stats = self.state_manager.get_stats()
             return {
                 "realized_pnl": stats.get("realized_pnl", 0),
                 "unrealized_pnl": stats.get("unrealized_pnl", 0),
