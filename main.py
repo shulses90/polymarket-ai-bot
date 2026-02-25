@@ -139,10 +139,14 @@ class PolymarketBot:
             if signal_result.signals:
                 self.logger.info(f"Generated {len(signal_result.signals)} signals")
                 
-                # Étape 3: Exécuter les trades
+                # Étape 3: Exécuter les trades (parallèle)
                 self.logger.info("Step 3: Executing trades...")
-                for signal in signal_result.signals:
-                    result = await self.trade_manager.execute_signal(signal)
+                results = await self.trade_manager.execute_multiple_signals(
+                    signal_result.signals,
+                    max_concurrent=2
+                )
+
+                for signal, result in zip(signal_result.signals, results):
                     if result.success:
                         stats["trades_executed"] += 1
                         self.logger.info(f"Trade executed: {signal.market_id}")
