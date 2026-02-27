@@ -263,7 +263,7 @@ class TradeManager:
         """
         Vérifie et met à jour toutes les positions ouvertes.
         
-        - Met à jour les prix actuels
+        - Met à jour les prix actuels (en parallèle)
         - Vérifie les trailing stops
         - Déclenche les exits si nécessaire
         """
@@ -272,41 +272,50 @@ class TradeManager:
         if not positions:
             return {"checked": 0, "closed": 0}
         
-        closed_count = 0
+        # Bolt ⚡: Utiliser un sémaphore pour limiter la concurrence et éviter le rate-limiting
+        semaphore = asyncio.Semaphore(5)
         
-        for position in positions:
-            # Récupérer le prix actuel
-            if not self.dry_run:
-                try:
-                    current_price = await self.clob.get_midpoint(position.token_id)
-                    if current_price:
-                        position.current_price = current_price
-                except:
-                    pass
-            
-            # Mettre à jour P&L non réalisé
-            position.unrealized_pnl = (
-                position.current_price - position.avg_entry_price
-            ) * position.size
-            
-            # Mettre à jour le state
-            await self.state.update_position(position)
-            
-            # Vérifier trailing stop
-            current_profit = position.unrealized_pnl
-            floor = self.state.get_trailing_floor(position.id)
-            
-            if current_profit < floor:
-                # Trailing stop déclenché
-                self.logger.info(
-                    f"Trailing stop triggered for {position.id}: "
-                    f"profit={current_profit:.2f}, floor={floor:.2f}"
-                )
-                await self.close_position(position.id, reason="trailing_stop")
-                closed_count += 1
-            else:
-                # Mettre à jour le trailing floor
-                await self.state.update_trailing_stop(position.id, current_profit)
+        async def update_single_position(position: Position) -> bool:
+            """Met à jour une position et retourne True si elle est fermée"""
+            async with semaphore:
+                # Récupérer le prix actuel
+                if not self.dry_run:
+                    try:
+                        current_price = await self.clob.get_midpoint(position.token_id)
+                        if current_price:
+                            position.current_price = current_price
+                    except Exception as e:
+                        self.logger.error(f"Error fetching midpoint for {position.token_id}: {e}")
+
+                # Mettre à jour P&L non réalisé
+                position.unrealized_pnl = (
+                    position.current_price - position.avg_entry_price
+                ) * position.size
+
+                # Mettre à jour le state
+                await self.state.update_position(position)
+
+                # Vérifier trailing stop
+                current_profit = position.unrealized_pnl
+                floor = self.state.get_trailing_floor(position.id)
+
+                if current_profit < floor:
+                    # Trailing stop déclenché
+                    self.logger.info(
+                        f"Trailing stop triggered for {position.id}: "
+                        f"profit={current_profit:.2f}, floor={floor:.2f}"
+                    )
+                    await self.close_position(position.id, reason="trailing_stop")
+                    return True
+                else:
+                    # Mettre à jour le trailing floor
+                    await self.state.update_trailing_stop(position.id, current_profit)
+                    return False
+
+        # Bolt ⚡: Parallélisation du fetching des prix pour réduire le temps de cycle
+        tasks = [update_single_position(p) for p in positions]
+        results = await asyncio.gather(*tasks)
+        closed_count = sum(1 for closed in results if closed)
         
         return {
             "checked": len(positions),
