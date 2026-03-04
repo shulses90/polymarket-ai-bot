@@ -274,15 +274,30 @@ class TradeManager:
         
         closed_count = 0
         
+        # Parallelize price fetching to improve performance (⚡ Bolt optimization)
+        # Use a semaphore to respect rate limits
+        semaphore = asyncio.Semaphore(5)
+
+        async def fetch_price(tid: str) -> tuple[str, Optional[float]]:
+            if self.dry_run:
+                return tid, None
+            try:
+                async with semaphore:
+                    price = await self.clob.get_midpoint(tid)
+                    return tid, price
+            except Exception as e:
+                self.logger.warning(f"Error fetching price for {tid}: {e}")
+                return tid, None
+
+        # Get unique token IDs to avoid redundant calls
+        token_ids = list(set(p.token_id for p in positions))
+        price_results = await asyncio.gather(*(fetch_price(tid) for tid in token_ids))
+        prices_map = {tid: price for tid, price in price_results if price is not None}
+
         for position in positions:
-            # Récupérer le prix actuel
-            if not self.dry_run:
-                try:
-                    current_price = await self.clob.get_midpoint(position.token_id)
-                    if current_price:
-                        position.current_price = current_price
-                except:
-                    pass
+            # Mettre à jour le prix actuel si disponible
+            if position.token_id in prices_map:
+                position.current_price = prices_map[position.token_id]
             
             # Mettre à jour P&L non réalisé
             position.unrealized_pnl = (
