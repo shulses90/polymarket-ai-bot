@@ -263,7 +263,7 @@ class TradeManager:
         """
         Vérifie et met à jour toutes les positions ouvertes.
         
-        - Met à jour les prix actuels
+        - Met à jour les prix actuels (en parallèle)
         - Vérifie les trailing stops
         - Déclenche les exits si nécessaire
         """
@@ -272,18 +272,27 @@ class TradeManager:
         if not positions:
             return {"checked": 0, "closed": 0}
         
-        closed_count = 0
+        # Paralléliser la récupération des prix avec un sémaphore pour respecter les rate limits
+        semaphore = asyncio.Semaphore(5)
         
-        for position in positions:
-            # Récupérer le prix actuel
-            if not self.dry_run:
+        async def fetch_price(pos: Position):
+            if self.dry_run:
+                return
+            async with semaphore:
                 try:
-                    current_price = await self.clob.get_midpoint(position.token_id)
+                    current_price = await self.clob.get_midpoint(pos.token_id)
                     if current_price:
-                        position.current_price = current_price
-                except:
-                    pass
-            
+                        pos.current_price = current_price
+                except Exception as e:
+                    self.logger.warning(f"Failed to fetch price for {pos.token_id}: {e}")
+
+        # Lancer toutes les requêtes de prix en parallèle
+        await asyncio.gather(*(fetch_price(p) for p in positions))
+
+        closed_count = 0
+
+        # Traitement séquentiel pour les mises à jour d'état afin d'éviter les contentions de lock
+        for position in positions:
             # Mettre à jour P&L non réalisé
             position.unrealized_pnl = (
                 position.current_price - position.avg_entry_price
