@@ -27,6 +27,9 @@ class TradingState:
     # Positions ouvertes
     positions: Dict[str, Position] = field(default_factory=dict)
     
+    # Positions fermées
+    closed_positions: List[Position] = field(default_factory=list)
+
     # Ordres en cours
     pending_orders: Dict[str, Order] = field(default_factory=dict)
     
@@ -169,8 +172,17 @@ class StateManager:
         """Reconstruit l'état depuis un dict"""
         state = TradingState()
         
-        # Positions (version simplifiée)
-        state.positions = {}  # TODO: Reconstruire les objets Position
+        # Positions
+        state.positions = {
+            k: self._dict_to_position(v)
+            for k, v in data.get("positions", {}).items()
+        }
+
+        state.closed_positions = [
+            self._dict_to_position(v)
+            for v in data.get("closed_positions", [])
+        ]
+
         state.pending_orders = {}
         
         state.realized_pnl = data.get("realized_pnl", 0.0)
@@ -191,6 +203,63 @@ class StateManager:
         
         return state
     
+    def _serialize_state(self, state: TradingState) -> Dict[str, Any]:
+        """Convertit l'état en dict sérialisable"""
+        return {
+            "positions": {
+                k: self._position_to_dict(v)
+                for k, v in state.positions.items()
+            },
+            "closed_positions": [
+                self._position_to_dict(v)
+                for v in state.closed_positions
+            ],
+            "pending_orders": {
+                k: self._order_to_dict(v)
+                for k, v in state.pending_orders.items()
+            },
+            "realized_pnl": state.realized_pnl,
+            "unrealized_pnl": state.unrealized_pnl,
+            "daily_pnl": state.daily_pnl,
+            "daily_start_balance": state.daily_start_balance,
+            "last_loss_time": state.last_loss_time.isoformat() if state.last_loss_time else None,
+            "cooldown_until": state.cooldown_until.isoformat() if state.cooldown_until else None,
+            "category_cooldowns": {
+                k: v.isoformat() for k, v in state.category_cooldowns.items()
+            },
+            "session_start": state.session_start.isoformat(),
+            "trades_count": state.trades_count,
+            "wins": state.wins,
+            "losses": state.losses,
+            "analyzed_markets": {
+                k: v.isoformat() for k, v in state.analyzed_markets.items()
+            },
+            "trailing_floors": state.trailing_floors,
+            "highest_profits": state.highest_profits,
+            "saved_at": datetime.now().isoformat(),
+        }
+
+    def _dict_to_position(self, d: Dict[str, Any]) -> Position:
+        """Convertit un dict en objet Position"""
+        return Position(
+            id=d["id"],
+            market_id=d["market_id"],
+            market_question=d["market_question"],
+            is_yes=d["is_yes"],
+            token_id=d["token_id"],
+            size=d["size"],
+            avg_entry_price=d["avg_entry_price"],
+            cost_basis=d["cost_basis"],
+            current_price=d["current_price"],
+            unrealized_pnl=d.get("unrealized_pnl", 0.0),
+            realized_pnl=d.get("realized_pnl", 0.0),
+            status=PositionStatus(d["status"]),
+            opened_at=datetime.fromisoformat(d["opened_at"]),
+            closed_at=datetime.fromisoformat(d["closed_at"]) if d.get("closed_at") else None,
+            strategy=d.get("strategy", ""),
+            signal_id=d.get("signal_id", ""),
+        )
+
     def _position_to_dict(self, pos: Position) -> Dict[str, Any]:
         """Sérialise une position"""
         return {
@@ -275,8 +344,9 @@ class StateManager:
                 if abs(realized_pnl) >= self.trading_config.LOSS_THRESHOLD_FOR_COOLDOWN:
                     self._activate_cooldown()
             
-            # Supprimer des positions actives
+            # Supprimer des positions actives et ajouter aux fermées
             del self.state.positions[position_id]
+            self.state.closed_positions.append(position)
             
             # Nettoyer les trailing
             self.state.trailing_floors.pop(position_id, None)
@@ -303,6 +373,11 @@ class StateManager:
     def open_positions(self) -> List[Position]:
         """Liste des positions ouvertes"""
         return list(self.state.positions.values())
+
+    @property
+    def closed_positions(self) -> List[Position]:
+        """Liste des positions fermées"""
+        return self.state.closed_positions
     
     @property
     def total_exposure(self) -> float:
