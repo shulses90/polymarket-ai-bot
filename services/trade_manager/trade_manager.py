@@ -274,15 +274,22 @@ class TradeManager:
         
         closed_count = 0
         
-        for position in positions:
+        # Parallelize price fetching to improve performance
+        # We use a semaphore to avoid hitting rate limits if there are many positions
+        semaphore = asyncio.Semaphore(5)
+
+        async def update_single_position(position: Position) -> bool:
+            nonlocal closed_count
+
             # Récupérer le prix actuel
             if not self.dry_run:
                 try:
-                    current_price = await self.clob.get_midpoint(position.token_id)
+                    async with semaphore:
+                        current_price = await self.clob.get_midpoint(position.token_id)
                     if current_price:
                         position.current_price = current_price
-                except:
-                    pass
+                except Exception as e:
+                    self.logger.warning(f"Failed to fetch price for {position.id}: {e}")
             
             # Mettre à jour P&L non réalisé
             position.unrealized_pnl = (
@@ -303,10 +310,14 @@ class TradeManager:
                     f"profit={current_profit:.2f}, floor={floor:.2f}"
                 )
                 await self.close_position(position.id, reason="trailing_stop")
-                closed_count += 1
+                return True
             else:
                 # Mettre à jour le trailing floor
                 await self.state.update_trailing_stop(position.id, current_profit)
+                return False
+
+        results = await asyncio.gather(*[update_single_position(p) for p in positions])
+        closed_count = sum(1 for closed in results if closed)
         
         return {
             "checked": len(positions),
