@@ -263,26 +263,44 @@ class TradeManager:
         """
         Vérifie et met à jour toutes les positions ouvertes.
         
-        - Met à jour les prix actuels
-        - Vérifie les trailing stops
+        Optimisation Bolt ⚡: Parallélisation de la récupération des prix midpoint
+        pour réduire le temps de cycle total. Utilise un Semaphore pour limiter
+        la concurrence et respecter les rate limits de l'API.
+
+        - Met à jour les prix actuels (en parallèle)
+        - Vérifie les trailing stops (séquentiel pour la cohérence de l'état)
         - Déclenche les exits si nécessaire
         """
         positions = self.state.open_positions
         
         if not positions:
             return {"checked": 0, "closed": 0}
+
+        # 1. Récupération des prix en parallèle (IO-bound)
+        # On utilise un semaphore pour ne pas spammer l'API Polymarket
+        semaphore = asyncio.Semaphore(5)
         
-        closed_count = 0
-        
-        for position in positions:
-            # Récupérer le prix actuel
-            if not self.dry_run:
+        async def fetch_price(pos: Position):
+            if self.dry_run:
+                return pos.token_id, pos.current_price
+
+            async with semaphore:
                 try:
-                    current_price = await self.clob.get_midpoint(position.token_id)
-                    if current_price:
-                        position.current_price = current_price
-                except:
-                    pass
+                    price = await self.clob.get_midpoint(pos.token_id)
+                    return pos.token_id, price if price is not None else pos.current_price
+                except Exception as e:
+                    self.logger.warning(f"Failed to fetch price for {pos.token_id}: {e}")
+                    return pos.token_id, pos.current_price
+
+        # Exécuter les fetchs en parallèle
+        price_results = await asyncio.gather(*(fetch_price(p) for p in positions))
+        prices_map = dict(price_results)
+
+        # 2. Mise à jour séquentielle des positions (State-bound)
+        closed_count = 0
+        for position in positions:
+            # Mettre à jour le prix avec la valeur récupérée
+            position.current_price = prices_map.get(position.token_id, position.current_price)
             
             # Mettre à jour P&L non réalisé
             position.unrealized_pnl = (
