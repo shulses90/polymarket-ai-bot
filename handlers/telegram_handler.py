@@ -44,7 +44,7 @@ class TelegramHandler:
         
         self.bot: Optional[Bot] = None
         self.application = None
-        self.admin_chat_id = self.config.TG_ADMIN_CHAT_ID
+        self.admin_chat_id = self.config.ADMIN_CHAT_ID
         
         self.logger = logging.getLogger("telegram")
         self._callbacks: Dict[str, Callable] = {}

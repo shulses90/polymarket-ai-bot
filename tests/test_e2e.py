@@ -93,14 +93,14 @@ class TestE2EFullCycle:
         from services.state_manager import StateManager
         
         # Mock la réponse de Gamma API
-        with patch('services.polymarket.gamma_client.GammaAPIClient.get_active_markets') as mock_gamma:
+        with patch('services.polymarket.gamma_client.GammaAPIClient.get_parsed_markets') as mock_gamma:
             mock_gamma.return_value = [mock_market]
             
             # Scanner
             scanner = MarketScanner()
-            markets = await scanner.scan()
+            scan_result = await scanner.scan()
             
-            assert len(markets) >= 0  # Peut être 0 si filtré
+            assert len(scan_result.markets) >= 0  # Peut être 0 si filtré
         
         # Vérifier que le flux ne crash pas
         assert True
@@ -131,11 +131,12 @@ class TestE2EFullCycle:
             status=PositionStatus.OPEN,
         )
         
-        manager.add_position(position)
+        await manager.add_position(position)
         await manager.save()
         
         # Recréer un manager depuis le fichier
         manager2 = StateManager(state_file=temp_state_file)
+        await manager2.load()
         
         # Vérifier que la position est rechargée
         assert len(manager2.open_positions) == 1
@@ -181,9 +182,10 @@ class TestE2EFullCycle:
             mock_clob.close = AsyncMock()
             
             trade_manager = TradeManager(
+                clob_client=mock_clob,
                 state_manager=state_manager,
-                dry_run=True  # Mode simulation
             )
+            trade_manager.dry_run = True
             
             # Créer un signal
             signal = Signal(
@@ -204,12 +206,10 @@ class TestE2EFullCycle:
             )
             
             # Exécuter
-            result = await trade_manager.execute_signal(signal, mock_market)
+            result = await trade_manager.execute_signal(signal)
             
             # En dry run, devrait retourner un résultat simulé
             assert result is not None
-            
-            await trade_manager.close()
     
     @pytest.mark.asyncio
     async def test_position_trailing_stop(self, temp_state_file, mock_market):
@@ -237,19 +237,20 @@ class TestE2EFullCycle:
             status=PositionStatus.OPEN,
         )
         
-        manager.add_position(position)
+        await manager.add_position(position)
         
-        # Simuler une hausse de prix
-        position.current_price = 0.65  # +30%
-        position.highest_price = 0.65
+        # Simuler une hausse de prix (unrealized_pnl > threshold)
+        # TRADING_PROFIT_LEVELS: (20.0, 0.05), (50.0, 0.10), (100.0, 0.20)
+        # entry 0.50, size 100.0, current 0.80 -> profit (0.8-0.5)*100 = 30
+        position.current_price = 0.80
+        position.unrealized_pnl = (0.80 - 0.50) * 100.0
         
         # Vérifier trailing stop
-        manager.update_trailing_stops()
+        await manager.update_trailing_stop(position.id, position.unrealized_pnl)
         
-        updated = manager.get_position(position.id)
-        assert updated is not None
         # Le trailing floor devrait être mis à jour
-        assert updated.trailing_stop_floor >= 0
+        floor = manager.get_trailing_floor(position.id)
+        assert floor > 0
 
 
 class TestE2EAIBrain:
@@ -427,7 +428,7 @@ class TestE2EPerformance:
         from services.market_scanner import MarketScanner
         import time
         
-        with patch('services.polymarket.gamma_client.GammaAPIClient.get_active_markets') as mock:
+        with patch('services.polymarket.gamma_client.GammaAPIClient.get_parsed_markets') as mock:
             # Simuler 100 marchés
             from config.models import Market, MarketCategory
             mock.return_value = [
@@ -473,7 +474,7 @@ class TestE2EPerformance:
         
         # Évaluer 50 fois chaque stratégie (simule 50 marchés)
         for _ in range(50):
-            await manager.evaluate_all(mock_market, mock_prediction)
+            await manager.evaluate_market(mock_market, mock_prediction)
         
         elapsed = time.time() - start
         

@@ -50,6 +50,9 @@ class TradingState:
     # Marchés analysés (cache)
     analyzed_markets: Dict[str, datetime] = field(default_factory=dict)
     
+    # Historique des positions fermées
+    closed_positions: List[Position] = field(default_factory=list)
+
     # Trailing stops actifs (par position_id)
     trailing_floors: Dict[str, float] = field(default_factory=dict)
     highest_profits: Dict[str, float] = field(default_factory=dict)
@@ -140,6 +143,10 @@ class StateManager:
                 k: self._position_to_dict(v) 
                 for k, v in state.positions.items()
             },
+            "closed_positions": [
+                self._position_to_dict(v)
+                for v in state.closed_positions
+            ],
             "pending_orders": {
                 k: self._order_to_dict(v)
                 for k, v in state.pending_orders.items()
@@ -169,9 +176,21 @@ class StateManager:
         """Reconstruit l'état depuis un dict"""
         state = TradingState()
         
-        # Positions (version simplifiée)
-        state.positions = {}  # TODO: Reconstruire les objets Position
-        state.pending_orders = {}
+        # Positions
+        state.positions = {
+            k: self._dict_to_position(v)
+            for k, v in data.get("positions", {}).items()
+        }
+
+        state.closed_positions = [
+            self._dict_to_position(v)
+            for v in data.get("closed_positions", [])
+        ]
+
+        state.pending_orders = {
+            k: self._dict_to_order(v)
+            for k, v in data.get("pending_orders", {}).items()
+        }
         
         state.realized_pnl = data.get("realized_pnl", 0.0)
         state.unrealized_pnl = data.get("unrealized_pnl", 0.0)
@@ -224,6 +243,42 @@ class StateManager:
             "status": order.status,
             "created_at": order.created_at.isoformat(),
         }
+
+    def _dict_to_position(self, d: Dict[str, Any]) -> Position:
+        """Reconstruit une position depuis un dict"""
+        from config.models import PositionStatus
+        return Position(
+            id=d["id"],
+            market_id=d["market_id"],
+            market_question=d["market_question"],
+            is_yes=d["is_yes"],
+            token_id=d["token_id"],
+            size=d["size"],
+            avg_entry_price=d["avg_entry_price"],
+            cost_basis=d["cost_basis"],
+            current_price=d["current_price"],
+            unrealized_pnl=d["unrealized_pnl"],
+            realized_pnl=d["realized_pnl"],
+            status=PositionStatus(d["status"]),
+            opened_at=datetime.fromisoformat(d["opened_at"]),
+            strategy=d.get("strategy", ""),
+        )
+
+    def _dict_to_order(self, d: Dict[str, Any]) -> Order:
+        """Reconstruit un ordre depuis un dict"""
+        from config.models import OrderSide, OrderType
+        return Order(
+            id=d["id"],
+            market_id=d["market_id"],
+            side=OrderSide(d["side"]),
+            order_type=OrderType(d["order_type"]),
+            token_id=d["token_id"],
+            is_yes=d["is_yes"],
+            price=d["price"],
+            size=d["size"],
+            status=d["status"],
+            created_at=datetime.fromisoformat(d["created_at"]),
+        )
     
     # ==========================================
     # POSITIONS
@@ -275,6 +330,9 @@ class StateManager:
                 if abs(realized_pnl) >= self.trading_config.LOSS_THRESHOLD_FOR_COOLDOWN:
                     self._activate_cooldown()
             
+            # Ajouter à l'historique
+            self.state.closed_positions.append(position)
+
             # Supprimer des positions actives
             del self.state.positions[position_id]
             

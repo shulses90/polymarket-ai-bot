@@ -111,9 +111,9 @@ class DashboardServer:
             return {
                 "active": self._bot_active,
                 "session_start": state.session_start.isoformat() if state.session_start else None,
-                "open_positions": len(state.open_positions),
-                "total_exposure": state.total_current_exposure,
-                "in_cooldown": state.is_in_global_cooldown,
+                "open_positions": len(self.state_manager.open_positions),
+                "total_exposure": self.state_manager.total_exposure,
+                "in_cooldown": self.state_manager.is_cooldown_active(),
                 "last_update": datetime.now().isoformat(),
             }
         return {
@@ -138,7 +138,7 @@ class DashboardServer:
                     "entry_price": pos.avg_entry_price,
                     "current_price": pos.current_price,
                     "unrealized_pnl": pos.unrealized_pnl,
-                    "unrealized_pnl_pct": pos.unrealized_pnl_pct,
+                    "unrealized_pnl_pct": pos.pnl_percent,
                 })
             return {"positions": positions, "count": len(positions)}
         return {"positions": [], "count": 0}
@@ -146,7 +146,7 @@ class DashboardServer:
     def _get_stats(self) -> Dict[str, Any]:
         """Récupère les statistiques"""
         if self.state_manager:
-            stats = self.state_manager.get_session_stats()
+            stats = self.state_manager.get_stats()
             return {
                 "realized_pnl": stats.get("realized_pnl", 0),
                 "unrealized_pnl": stats.get("unrealized_pnl", 0),
@@ -173,7 +173,11 @@ class DashboardServer:
         """Récupère l'historique des trades"""
         if self.state_manager:
             trades = []
-            for trade in self.state_manager.closed_positions[-20:]:  # Last 20
+            # We don't have closed_positions in StateManager directly, but we might have it in state
+            # Let's check TradingState
+            state = self.state_manager.state
+            closed_positions = getattr(state, 'closed_positions', [])
+            for trade in closed_positions[-20:]:  # Last 20
                 trades.append({
                     "id": trade.id,
                     "market": trade.market_question[:50],
