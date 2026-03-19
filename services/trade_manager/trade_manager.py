@@ -263,7 +263,7 @@ class TradeManager:
         """
         Vérifie et met à jour toutes les positions ouvertes.
         
-        - Met à jour les prix actuels
+        - Met à jour les prix actuels (en parallèle)
         - Vérifie les trailing stops
         - Déclenche les exits si nécessaire
         """
@@ -272,17 +272,32 @@ class TradeManager:
         if not positions:
             return {"checked": 0, "closed": 0}
         
-        closed_count = 0
+        # 1. Récupérer les prix actuels en parallèle
+        # Utilise un sémaphore pour limiter les requêtes API simultanées
+        semaphore = asyncio.Semaphore(5)
         
-        for position in positions:
-            # Récupérer le prix actuel
-            if not self.dry_run:
+        async def fetch_price(pos):
+            if self.dry_run:
+                return pos.token_id, pos.current_price
+
+            async with semaphore:
                 try:
-                    current_price = await self.clob.get_midpoint(position.token_id)
-                    if current_price:
-                        position.current_price = current_price
-                except:
-                    pass
+                    price = await self.clob.get_midpoint(pos.token_id)
+                    return pos.token_id, price or pos.current_price
+                except Exception as e:
+                    self.logger.warning(f"Failed to fetch price for {pos.token_id}: {e}")
+                    return pos.token_id, pos.current_price
+
+        # Lancer les requêtes en parallèle
+        tasks = [fetch_price(p) for p in positions]
+        price_results = await asyncio.gather(*tasks)
+        prices_map = {token_id: price for token_id, price in price_results}
+
+        # 2. Mettre à jour les positions et vérifier les stops (séquentiel car touche au state)
+        closed_count = 0
+        for position in positions:
+            # Mettre à jour le prix
+            position.current_price = prices_map.get(position.token_id, position.current_price)
             
             # Mettre à jour P&L non réalisé
             position.unrealized_pnl = (
