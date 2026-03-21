@@ -263,7 +263,7 @@ class TradeManager:
         """
         Vérifie et met à jour toutes les positions ouvertes.
         
-        - Met à jour les prix actuels
+        - Met à jour les prix actuels (en parallèle pour la performance)
         - Vérifie les trailing stops
         - Déclenche les exits si nécessaire
         """
@@ -274,15 +274,31 @@ class TradeManager:
         
         closed_count = 0
         
-        for position in positions:
-            # Récupérer le prix actuel
-            if not self.dry_run:
+        # Performance: Récupérer tous les prix en parallèle
+        # Utilise un sémaphore pour ne pas saturer l'API
+        semaphore = asyncio.Semaphore(5)
+
+        async def fetch_price(pos: Position):
+            if self.dry_run:
+                return pos.token_id, pos.current_price
+
+            async with semaphore:
                 try:
-                    current_price = await self.clob.get_midpoint(position.token_id)
-                    if current_price:
-                        position.current_price = current_price
-                except:
-                    pass
+                    current_price = await self.clob.get_midpoint(pos.token_id)
+                    return pos.token_id, current_price
+                except Exception as e:
+                    self.logger.warning(f"Failed to fetch price for {pos.token_id}: {e}")
+                    return pos.token_id, None
+
+        # Exécuter les fetches en parallèle
+        price_results = await asyncio.gather(*(fetch_price(p) for p in positions))
+        prices_map = {token_id: price for token_id, price in price_results if price is not None}
+
+        # Traitement séquentiel pour les mises à jour d'état (évite les conflits de locks)
+        for position in positions:
+            # Mettre à jour le prix si récupéré
+            if position.token_id in prices_map:
+                position.current_price = prices_map[position.token_id]
             
             # Mettre à jour P&L non réalisé
             position.unrealized_pnl = (
