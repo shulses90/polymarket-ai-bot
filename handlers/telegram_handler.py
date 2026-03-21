@@ -18,8 +18,12 @@ try:
     TELEGRAM_AVAILABLE = True
 except ImportError:
     TELEGRAM_AVAILABLE = False
-    Update = None
-    Bot = None
+
+    # Dummy classes for type hints when telegram is not installed
+    class Update: pass
+    class Bot: pass
+    class ContextTypes:
+        class DEFAULT_TYPE: pass
 
 from config.config import get_telegram_config, get_app_config
 from config.models import Signal, Position, Prediction
