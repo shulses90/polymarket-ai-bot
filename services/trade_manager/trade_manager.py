@@ -263,7 +263,7 @@ class TradeManager:
         """
         Vérifie et met à jour toutes les positions ouvertes.
         
-        - Met à jour les prix actuels
+        - Met à jour les prix actuels (en parallèle)
         - Vérifie les trailing stops
         - Déclenche les exits si nécessaire
         """
@@ -272,18 +272,32 @@ class TradeManager:
         if not positions:
             return {"checked": 0, "closed": 0}
         
-        closed_count = 0
+        # ⚡ BOLT OPTIMIZATION: Parallelize midpoint price fetching.
+        # This reduces cycle time by O(N) where N is number of positions,
+        # especially important during high volatility.
+        if not self.dry_run:
+            semaphore = asyncio.Semaphore(5)  # Limit concurrency to respect rate limits
+
+            async def fetch_price(pos):
+                async with semaphore:
+                    try:
+                        midpoint = await self.clob.get_midpoint(pos.token_id)
+                        return pos.id, midpoint
+                    except Exception as e:
+                        self.logger.error(f"Error fetching price for {pos.id}: {e}")
+                        return pos.id, None
+
+            tasks = [fetch_price(p) for p in positions]
+            price_results = dict(await asyncio.gather(*tasks))
+
+            # Update local position objects with fetched prices
+            for position in positions:
+                new_price = price_results.get(position.id)
+                if new_price is not None:
+                    position.current_price = new_price
         
+        closed_count = 0
         for position in positions:
-            # Récupérer le prix actuel
-            if not self.dry_run:
-                try:
-                    current_price = await self.clob.get_midpoint(position.token_id)
-                    if current_price:
-                        position.current_price = current_price
-                except:
-                    pass
-            
             # Mettre à jour P&L non réalisé
             position.unrealized_pnl = (
                 position.current_price - position.avg_entry_price
