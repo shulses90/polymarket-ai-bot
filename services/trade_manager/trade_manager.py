@@ -263,9 +263,8 @@ class TradeManager:
         """
         Vérifie et met à jour toutes les positions ouvertes.
         
-        - Met à jour les prix actuels
-        - Vérifie les trailing stops
-        - Déclenche les exits si nécessaire
+        Optimisation: Les prix des tokens sont récupérés en parallèle
+        pour réduire le temps de cycle total.
         """
         positions = self.state.open_positions
         
@@ -274,15 +273,30 @@ class TradeManager:
         
         closed_count = 0
         
-        for position in positions:
-            # Récupérer le prix actuel
-            if not self.dry_run:
+        # Étape 1: Récupérer les prix actuels en parallèle (le goulot d'étranglement réseau)
+        semaphore = asyncio.Semaphore(5)  # Respecter les limites de l'API Polymarket
+
+        async def fetch_midpoint(pos: Position) -> tuple[str, Optional[float]]:
+            if self.dry_run:
+                return pos.id, pos.current_price
+
+            async with semaphore:
                 try:
-                    current_price = await self.clob.get_midpoint(position.token_id)
-                    if current_price:
-                        position.current_price = current_price
-                except:
-                    pass
+                    price = await self.clob.get_midpoint(pos.token_id)
+                    return pos.id, price
+                except Exception as e:
+                    self.logger.warning(f"Error fetching price for {pos.id}: {e}")
+                    return pos.id, None
+
+        # Lancer les requêtes en parallèle
+        price_results = await asyncio.gather(*(fetch_midpoint(p) for p in positions))
+        prices_dict = dict(price_results)
+
+        # Étape 2: Mettre à jour les positions séquentiellement (opération locale/state)
+        for position in positions:
+            new_price = prices_dict.get(position.id)
+            if new_price is not None:
+                position.current_price = new_price
             
             # Mettre à jour P&L non réalisé
             position.unrealized_pnl = (
