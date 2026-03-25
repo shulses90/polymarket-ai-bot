@@ -124,27 +124,36 @@ Sois précis et génère des requêtes variées couvrant:
             "collected_at": datetime.now().isoformat(),
         }
         
-        # Simulation de collecte par catégorie
+        # Simulation de collecte par catégorie (parallelized with asyncio.gather)
         category = context.market_category.lower()
         
+        tasks = []
+        task_keys = []
+
         if category == "politics":
-            collected["sources"]["polling"] = await self._fetch_polling_data(context)
+            tasks.append(self._fetch_polling_data(context))
+            task_keys.append("polling")
         elif category == "crypto":
-            collected["sources"]["onchain"] = await self._fetch_crypto_data(context)
+            tasks.append(self._fetch_crypto_data(context))
+            task_keys.append("onchain")
         elif category == "sports":
-            collected["sources"]["sports"] = await self._fetch_sports_data(context)
+            tasks.append(self._fetch_sports_data(context))
+            task_keys.append("sports")
         
         # News génériques (toujours collectées)
-        collected["sources"]["news"] = await self._fetch_news_data(
-            news_keywords,
-            context.market_question
-        )
+        tasks.append(self._fetch_news_data(news_keywords, context.market_question))
+        task_keys.append("news")
         
         # Social (toujours collecté)
-        collected["sources"]["social"] = await self._fetch_social_data(
-            social_keywords,
-            context.market_question
-        )
+        tasks.append(self._fetch_social_data(social_keywords, context.market_question))
+        task_keys.append("social")
+
+        # Execute all fetches in parallel
+        results = await asyncio.gather(*tasks)
+
+        # Populate results
+        for key, result in zip(task_keys, results):
+            collected["sources"][key] = result
         
         return collected
     
