@@ -1,0 +1,3 @@
+## 2025-03-25 - Parallelization of DataAgent collection
+**Learning:** Sequential execution of multiple asynchronous I/O-bound tasks is a common bottleneck. In `DataAgent._collect_from_sources`, fetching data from news, social media, and category-specific sources was done one by one, multiplying the total latency.
+**Action:** Use `asyncio.gather` with a `tasks` and `task_keys` mapping pattern to parallelize independent fetcher methods. This reduces the total duration of the data collection stage to the duration of the slowest single fetcher, providing a ~66% performance gain in a 3-source scenario.
