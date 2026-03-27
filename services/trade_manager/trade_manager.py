@@ -274,15 +274,23 @@ class TradeManager:
         
         closed_count = 0
         
-        for position in positions:
-            # Récupérer le prix actuel
+        # ⚡ Bolt Optimization: Parallelize price fetching
+        # Fetching midpoint prices concurrently reduces I/O wait time significantly.
+        current_prices = [None] * len(positions)
+        if not self.dry_run:
+            tasks = [self.clob.get_midpoint(p.token_id) for p in positions]
+            # Use return_exceptions=True so a single failure doesn't block all updates
+            current_prices = await asyncio.gather(*tasks, return_exceptions=True)
+
+        for i, position in enumerate(positions):
+            # Récupérer le prix actuel si disponible
             if not self.dry_run:
-                try:
-                    current_price = await self.clob.get_midpoint(position.token_id)
-                    if current_price:
-                        position.current_price = current_price
-                except:
-                    pass
+                current_price = current_prices[i]
+                # Check if result is a valid float (not an exception or None)
+                if isinstance(current_price, (int, float)):
+                    position.current_price = current_price
+                elif isinstance(current_price, Exception):
+                    self.logger.warning(f"Failed to fetch price for {position.id}: {current_price}")
             
             # Mettre à jour P&L non réalisé
             position.unrealized_pnl = (
