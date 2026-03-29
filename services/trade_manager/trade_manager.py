@@ -14,7 +14,7 @@ import uuid
 from services.polymarket.clob_client import CLOBAPIClient
 from services.state_manager import StateManager
 from config.config import get_trading_config, get_app_config
-from config.models import Signal, Order, Position, OrderSide, OrderType, PositionStatus
+from config.models import Signal, Order, Position, OrderType, PositionStatus
 
 logger = logging.getLogger(__name__)
 
@@ -274,22 +274,26 @@ class TradeManager:
         
         closed_count = 0
         
-        for position in positions:
-            # Récupérer le prix actuel
+        # Performance: Fetch all midpoint prices concurrently (Bolt ⚡)
+        if not self.dry_run:
+            midpoint_tasks = [self.clob.get_midpoint(p.token_id) for p in positions]
+            midpoint_results = await asyncio.gather(*midpoint_tasks, return_exceptions=True)
+        else:
+            midpoint_results = [None] * len(positions)
+
+        for i, position in enumerate(positions):
+            # Update price if fetch was successful
             if not self.dry_run:
-                try:
-                    current_price = await self.clob.get_midpoint(position.token_id)
-                    if current_price:
-                        position.current_price = current_price
-                except:
-                    pass
+                res = midpoint_results[i]
+                if not isinstance(res, Exception) and res:
+                    position.current_price = res
             
             # Mettre à jour P&L non réalisé
             position.unrealized_pnl = (
                 position.current_price - position.avg_entry_price
             ) * position.size
             
-            # Mettre à jour le state
+            # Mettre à jour le state (sequential to avoid lock contention)
             await self.state.update_position(position)
             
             # Vérifier trailing stop
