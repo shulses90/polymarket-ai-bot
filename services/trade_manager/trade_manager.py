@@ -274,16 +274,20 @@ class TradeManager:
         
         closed_count = 0
         
-        for position in positions:
-            # Récupérer le prix actuel
-            if not self.dry_run:
-                try:
-                    current_price = await self.clob.get_midpoint(position.token_id)
-                    if current_price:
-                        position.current_price = current_price
-                except:
-                    pass
+        # BOLT ⚡ Optimization: Fetch all midpoint prices concurrently using asyncio.gather
+        # This reduces the total cycle time from O(n * latency) to O(latency).
+        if not self.dry_run:
+            self.logger.debug(f"Fetching current prices for {len(positions)} positions concurrently")
+            tasks = [self.clob.get_midpoint(p.token_id) for p in positions]
+            prices = await asyncio.gather(*tasks, return_exceptions=True)
             
+            for i, price in enumerate(prices):
+                if not isinstance(price, Exception) and price is not None:
+                    positions[i].current_price = float(price)
+                elif isinstance(price, Exception):
+                    self.logger.warning(f"Error fetching price for {positions[i].token_id}: {price}")
+
+        for position in positions:
             # Mettre à jour P&L non réalisé
             position.unrealized_pnl = (
                 position.current_price - position.avg_entry_price
