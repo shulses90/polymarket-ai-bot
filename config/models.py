@@ -283,3 +283,8 @@ class Signal:
     # Métadonnées
     strategy: str = ""
     notes: str = ""
+
+    @property
+    def is_valid(self) -> bool:
+        """Vérifie si le signal est encore valide"""
+        return datetime.now() < self.expires_at and self.status == "PENDING"

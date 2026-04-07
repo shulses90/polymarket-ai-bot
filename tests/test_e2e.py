@@ -88,19 +88,19 @@ class TestE2EFullCycle:
         Vérifie que le flux complet de découverte de marché
         jusqu'à la génération de signal fonctionne.
         """
-        from services.market_scanner import MarketScanner
-        from services.signal_service import SignalGenerator
+        from services.market_scanner.scanner import MarketScanner
+        from services.signal_service.signal_generator import SignalGenerator
         from services.state_manager import StateManager
         
         # Mock la réponse de Gamma API
-        with patch('services.polymarket.gamma_client.GammaAPIClient.get_active_markets') as mock_gamma:
+        with patch('services.polymarket.gamma_client.GammaAPIClient.get_parsed_markets') as mock_gamma:
             mock_gamma.return_value = [mock_market]
             
             # Scanner
             scanner = MarketScanner()
-            markets = await scanner.scan()
+            scan_result = await scanner.scan()
             
-            assert len(markets) >= 0  # Peut être 0 si filtré
+            assert len(scan_result.markets) >= 0  # Peut être 0 si filtré
         
         # Vérifier que le flux ne crash pas
         assert True
@@ -131,11 +131,12 @@ class TestE2EFullCycle:
             status=PositionStatus.OPEN,
         )
         
-        manager.add_position(position)
+        await manager.add_position(position)
         await manager.save()
         
         # Recréer un manager depuis le fichier
         manager2 = StateManager(state_file=temp_state_file)
+        await manager2.load()
         
         # Vérifier que la position est rechargée
         assert len(manager2.open_positions) == 1
@@ -180,10 +181,14 @@ class TestE2EFullCycle:
             mock_clob.place_order = AsyncMock(return_value={"orderId": "order_001"})
             mock_clob.close = AsyncMock()
             
-            trade_manager = TradeManager(
-                state_manager=state_manager,
-                dry_run=True  # Mode simulation
-            )
+            with patch('services.trade_manager.trade_manager.get_app_config') as mock_app_config:
+                mock_config = MagicMock()
+                mock_config.DRY_RUN = True
+                mock_app_config.return_value = mock_config
+
+                trade_manager = TradeManager(
+                    state_manager=state_manager
+                )
             
             # Créer un signal
             signal = Signal(
@@ -204,12 +209,10 @@ class TestE2EFullCycle:
             )
             
             # Exécuter
-            result = await trade_manager.execute_signal(signal, mock_market)
+            result = await trade_manager.execute_signal(signal)
             
             # En dry run, devrait retourner un résultat simulé
             assert result is not None
-            
-            await trade_manager.close()
     
     @pytest.mark.asyncio
     async def test_position_trailing_stop(self, temp_state_file, mock_market):
@@ -237,19 +240,20 @@ class TestE2EFullCycle:
             status=PositionStatus.OPEN,
         )
         
-        manager.add_position(position)
+        await manager.add_position(position)
         
         # Simuler une hausse de prix
         position.current_price = 0.65  # +30%
-        position.highest_price = 0.65
         
         # Vérifier trailing stop
-        manager.update_trailing_stops()
+        # En mode réel, on calcule le profit d'abord
+        current_profit = (position.current_price - position.avg_entry_price) * position.size
+        await manager.update_trailing_stop(position.id, current_profit)
         
         updated = manager.get_position(position.id)
         assert updated is not None
         # Le trailing floor devrait être mis à jour
-        assert updated.trailing_stop_floor >= 0
+        assert manager.get_trailing_floor(position.id) >= 0
 
 
 class TestE2EAIBrain:
@@ -427,7 +431,7 @@ class TestE2EPerformance:
         from services.market_scanner import MarketScanner
         import time
         
-        with patch('services.polymarket.gamma_client.GammaAPIClient.get_active_markets') as mock:
+        with patch('services.polymarket.gamma_client.GammaAPIClient.get_parsed_markets') as mock:
             # Simuler 100 marchés
             from config.models import Market, MarketCategory
             mock.return_value = [
@@ -473,7 +477,7 @@ class TestE2EPerformance:
         
         # Évaluer 50 fois chaque stratégie (simule 50 marchés)
         for _ in range(50):
-            await manager.evaluate_all(mock_market, mock_prediction)
+            await manager.evaluate_market(mock_market, mock_prediction)
         
         elapsed = time.time() - start
         
