@@ -5,8 +5,6 @@ Trade les marchés avec momentum fort dans une direction.
 """
 
 from typing import Optional
-from datetime import datetime, timedelta
-import logging
 
 from .base_strategy import (
     BaseStrategy, StrategyConfig, StrategySignal, StrategyType

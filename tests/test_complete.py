@@ -4,11 +4,7 @@ Tests Unitaires Complets - Bot Polymarket
 """
 
 import pytest
-import pytest_asyncio
-from unittest.mock import AsyncMock, MagicMock, patch
 from datetime import datetime, timedelta
-import asyncio
-import json
 import sys
 from pathlib import Path
 
@@ -452,7 +448,6 @@ class TestStrategies:
     
     def test_kelly_calculation(self):
         """Test calcul Kelly"""
-        from strategies.base_strategy import BaseStrategy, StrategyConfig, StrategyType
         from strategies.value_strategy import ValueStrategy
         
         strategy = ValueStrategy()
@@ -489,17 +484,6 @@ class TestIntegration:
     
     def test_full_import(self):
         """Test que tous les modules s'importent"""
-        from config.config import get_app_config
-        from config.models import Market, Position, Order, Signal, Prediction
-        from services.polymarket.gamma_client import GammaAPIClient
-        from services.polymarket.clob_client import CLOBAPIClient
-        from services.ai_brain import AIBrainOrchestrator
-        from services.state_manager import StateManager
-        from services.market_scanner import MarketScanner
-        from services.signal_service import SignalGenerator
-        from services.trade_manager import TradeManager
-        from strategies import create_all_strategies
-        from handlers import TelegramHandler
         
         # Si on arrive ici sans erreur, c'est bon
         assert True

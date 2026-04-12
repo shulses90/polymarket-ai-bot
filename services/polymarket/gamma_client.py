@@ -10,7 +10,7 @@ from datetime import datetime
 import logging
 
 from config.config import get_polymarket_config
-from config.models import Market, MarketCategory, OrderBook
+from config.models import Market, MarketCategory
 
 logger = logging.getLogger(__name__)
 

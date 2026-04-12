@@ -4,8 +4,7 @@ Market Scanner - Découverte et filtrage des marchés
 Scanne Polymarket pour trouver les marchés intéressants à analyser.
 """
 
-import asyncio
-from typing import List, Optional, Dict, Any, Set
+from typing import List, Optional, Dict
 from datetime import datetime, timedelta
 from dataclasses import dataclass
 import logging

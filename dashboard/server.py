@@ -4,11 +4,9 @@ Web Dashboard - Interface de monitoring
 Dashboard web pour visualiser l'état du bot en temps réel.
 """
 
-import asyncio
 from typing import Optional, Dict, Any
 from datetime import datetime
 from pathlib import Path
-import json
 import logging
 
 try:
@@ -19,7 +17,6 @@ except ImportError:
     FLASK_AVAILABLE = False
     Flask = None
 
-from config.config import get_app_config
 from services.state_manager import StateManager
 
 logger = logging.getLogger(__name__)

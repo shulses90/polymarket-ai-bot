@@ -5,13 +5,13 @@ Orchestre les 4 agents dans un pipeline séquentiel.
 """
 
 import asyncio
-from typing import Optional, Dict, Any, List
+from typing import Optional, List
 from datetime import datetime, timedelta
 from dataclasses import dataclass, field
 import logging
 import uuid
 
-from .agents.base_agent import AgentContext, AgentResult, AgentStatus
+from .agents.base_agent import AgentContext, AgentResult
 from .agents.data_agent import DataAgent
 from .agents.research_agent import ResearchAgent
 from .agents.analysis_agent import AnalysisAgent

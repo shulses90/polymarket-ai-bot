@@ -4,8 +4,7 @@ Telegram Bot Handler - Interface utilisateur
 Gère les notifications et les commandes admin via Telegram.
 """
 
-import asyncio
-from typing import Optional, List, Dict, Any, Callable
+from typing import Optional, Dict, Any, Callable
 from datetime import datetime
 import logging
 
@@ -22,7 +21,7 @@ except ImportError:
     Bot = None
 
 from config.config import get_telegram_config, get_app_config
-from config.models import Signal, Position, Prediction
+from config.models import Signal
 
 logger = logging.getLogger(__name__)
 

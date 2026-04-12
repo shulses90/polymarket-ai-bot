@@ -5,13 +5,12 @@ Premier agent du pipeline. Collecte les données pertinentes
 pour un marché depuis plusieurs sources.
 """
 
-import asyncio
-from typing import Dict, Any, List, Optional
+from typing import Dict, Any, List
 from datetime import datetime
 import logging
 
 from .base_agent import (
-    BaseAgent, AgentType, AgentContext, AgentResult, AgentStatus
+    BaseAgent, AgentType, AgentContext, AgentResult
 )
 from config.prompts import DATA_QUERY_PROMPT
 

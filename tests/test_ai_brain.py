@@ -4,10 +4,7 @@ Tests pour le module AI Brain
 """
 
 import pytest
-import pytest_asyncio
-from unittest.mock import AsyncMock, patch, MagicMock
 from datetime import datetime, timedelta
-import asyncio
 
 # Imports locaux
 import sys
@@ -15,13 +12,13 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
 from services.ai_brain.agents.base_agent import (
-    BaseAgent, AgentType, AgentContext, AgentResult, AgentStatus
+    AgentType, AgentContext, AgentResult, AgentStatus
 )
 from services.ai_brain.agents.data_agent import DataAgent
 from services.ai_brain.agents.research_agent import ResearchAgent
 from services.ai_brain.agents.analysis_agent import AnalysisAgent
 from services.ai_brain.agents.validation_agent import ValidationAgent
-from services.ai_brain.orchestrator import AIBrainOrchestrator, PipelineResult
+from services.ai_brain.orchestrator import AIBrainOrchestrator
 from config.models import Market, MarketCategory
 
 
