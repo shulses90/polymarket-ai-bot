@@ -10,12 +10,11 @@ import hashlib
 import base64
 import time
 from typing import Optional, List, Dict, Any
-from datetime import datetime
 import logging
 import json
 
 from config.config import get_polymarket_config
-from config.models import Order, OrderSide, OrderType, Position
+from config.models import OrderSide, OrderType
 
 logger = logging.getLogger(__name__)
 
@@ -121,7 +120,7 @@ class CLOBAPIClient:
         Returns:
             Order book avec bids et asks
         """
-        path = f"/book"
+        path = "/book"
         params = {"token_id": token_id}
         
         try:
@@ -139,7 +138,7 @@ class CLOBAPIClient:
         Returns:
             Prix mid-point ou None si pas de liquidité
         """
-        path = f"/midpoint"
+        path = "/midpoint"
         params = {"token_id": token_id}
         
         try:
@@ -162,7 +161,7 @@ class CLOBAPIClient:
         Returns:
             Prix ou None
         """
-        path = f"/price"
+        path = "/price"
         params = {"token_id": token_id, "side": side.value}
         
         try:

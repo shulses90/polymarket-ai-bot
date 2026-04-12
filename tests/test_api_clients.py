@@ -4,8 +4,7 @@ Tests pour les clients API Polymarket
 """
 
 import pytest
-import pytest_asyncio
-from unittest.mock import AsyncMock, patch, MagicMock
+from unittest.mock import patch, MagicMock
 from datetime import datetime
 
 # Imports locaux
@@ -15,7 +14,7 @@ sys.path.insert(0, str(Path(__file__).parent.parent))
 
 from services.polymarket.gamma_client import GammaAPIClient
 from services.polymarket.clob_client import CLOBAPIClient
-from config.models import Market, MarketCategory, OrderSide
+from config.models import Market, MarketCategory
 
 
 # ==========================================
@@ -154,7 +153,7 @@ class TestModels:
     
     def test_market_time_to_resolution(self):
         """Test du calcul time_to_resolution"""
-        from config.models import Market, MarketCategory
+        from config.models import MarketCategory
         
         market = Market(
             id="test",
@@ -173,7 +172,7 @@ class TestModels:
     
     def test_position_pnl_calculation(self):
         """Test du calcul de P&L"""
-        from config.models import Position, PositionStatus
+        from config.models import Position
         
         position = Position(
             id="pos_1",

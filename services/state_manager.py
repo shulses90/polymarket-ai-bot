@@ -10,12 +10,12 @@ import asyncio
 from pathlib import Path
 from typing import Optional, Dict, Any, List
 from datetime import datetime, timedelta
-from dataclasses import dataclass, field, asdict
+from dataclasses import dataclass, field
 import logging
 import aiofiles
 
 from config.config import get_app_config, get_trading_config
-from config.models import Position, Order, PositionStatus, Market
+from config.models import Position, Order, PositionStatus
 
 logger = logging.getLogger(__name__)
 

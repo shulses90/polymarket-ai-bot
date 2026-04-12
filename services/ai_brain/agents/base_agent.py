@@ -5,7 +5,7 @@ Pattern commun pour Data, Research, Analysis, et Validation agents.
 """
 
 from abc import ABC, abstractmethod
-from typing import Optional, Dict, Any, List
+from typing import Optional, Dict, Any
 from dataclasses import dataclass, field
 from datetime import datetime
 from enum import Enum

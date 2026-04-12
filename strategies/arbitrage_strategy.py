@@ -4,8 +4,7 @@ Arbitrage Strategy - Stratégie d'arbitrage
 Exploite les inefficiences entre marchés liés.
 """
 
-from typing import Optional, List, Dict
-import logging
+from typing import Optional, List
 
 from .base_strategy import (
     BaseStrategy, StrategyConfig, StrategySignal, StrategyType

@@ -4,14 +4,13 @@ Signal Generator - Génération des signaux de trading
 Orchestre l'analyse AI Brain et génère des signaux tradables.
 """
 
-import asyncio
-from typing import Optional, List, Dict, Any
+from typing import Optional, List
 from datetime import datetime, timedelta
 from dataclasses import dataclass
 import logging
 import uuid
 
-from services.ai_brain.orchestrator import AIBrainOrchestrator, PipelineResult
+from services.ai_brain.orchestrator import AIBrainOrchestrator
 from services.state_manager import StateManager
 from config.config import get_trading_config
 from config.models import Market, Prediction, Signal, OrderSide

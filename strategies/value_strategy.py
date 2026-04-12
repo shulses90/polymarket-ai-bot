@@ -5,7 +5,6 @@ Identifie les marchés sous-évalués par rapport à l'estimation AI.
 """
 
 from typing import Optional
-import logging
 
 from .base_strategy import (
     BaseStrategy, StrategyConfig, StrategySignal, StrategyType

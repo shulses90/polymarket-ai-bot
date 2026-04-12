@@ -4,9 +4,7 @@ News Catalyst Strategy - Stratégie basée sur les événements
 Trade les marchés suite à des news/événements impactants.
 """
 
-from typing import Optional, List
-from datetime import datetime, timedelta
-import logging
+from typing import Optional
 
 from .base_strategy import (
     BaseStrategy, StrategyConfig, StrategySignal, StrategyType

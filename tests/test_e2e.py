@@ -5,9 +5,7 @@ Tests d'intégration complets simulant le cycle de trading.
 """
 
 import pytest
-import pytest_asyncio
-import asyncio
-from unittest.mock import AsyncMock, MagicMock, patch
+from unittest.mock import AsyncMock, patch
 from datetime import datetime, timedelta
 import sys
 from pathlib import Path
@@ -89,8 +87,6 @@ class TestE2EFullCycle:
         jusqu'à la génération de signal fonctionne.
         """
         from services.market_scanner import MarketScanner
-        from services.signal_service import SignalGenerator
-        from services.state_manager import StateManager
         
         # Mock la réponse de Gamma API
         with patch('services.polymarket.gamma_client.GammaAPIClient.get_active_markets') as mock_gamma:

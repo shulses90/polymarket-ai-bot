@@ -7,12 +7,10 @@ Point d'entrée principal du bot de trading Polymarket.
 import asyncio
 import logging
 from datetime import datetime
-from typing import Optional
 
 from config.config import (
     get_app_config,
     get_trading_config,
-    get_polymarket_config,
 )
 from services.state_manager import StateManager
 from services.market_scanner import MarketScanner

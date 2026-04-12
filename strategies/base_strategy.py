@@ -5,13 +5,13 @@ Pattern commun pour les stratégies de trading.
 """
 
 from abc import ABC, abstractmethod
-from typing import Optional, List, Dict, Any
+from typing import Optional, List, Dict
 from dataclasses import dataclass, field
 from datetime import datetime
 from enum import Enum
 import logging
 
-from config.models import Market, Signal, Prediction, OrderSide
+from config.models import Market, Prediction, OrderSide
 
 
 class StrategyType(str, Enum):
