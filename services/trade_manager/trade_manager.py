@@ -261,9 +261,9 @@ class TradeManager:
     
     async def check_and_update_positions(self) -> Dict[str, Any]:
         """
-        Vérifie et met à jour toutes les positions ouvertes.
+        Vérifie et met à jour toutes les positions ouvertes en parallèle.
         
-        - Met à jour les prix actuels
+        - Met à jour les prix actuels de manière concurrente
         - Vérifie les trailing stops
         - Déclenche les exits si nécessaire
         """
@@ -272,17 +272,28 @@ class TradeManager:
         if not positions:
             return {"checked": 0, "closed": 0}
         
-        closed_count = 0
+        # BOLT OPTIMIZATION: Concurrent price fetching
+        # Fetches all midpoint prices in parallel to reduce O(N * latency) to O(latency)
+        async def fetch_price(pos):
+            if self.dry_run:
+                return pos, None
+            try:
+                price = await self.clob.get_midpoint(pos.token_id)
+                return pos, price
+            except Exception as e:
+                self.logger.warning(f"Failed to fetch price for {pos.id}: {e}")
+                return pos, None
+
+        results = await asyncio.gather(*(fetch_price(p) for p in positions), return_exceptions=True)
         
-        for position in positions:
-            # Récupérer le prix actuel
-            if not self.dry_run:
-                try:
-                    current_price = await self.clob.get_midpoint(position.token_id)
-                    if current_price:
-                        position.current_price = current_price
-                except:
-                    pass
+        closed_count = 0
+        for res in results:
+            if isinstance(res, Exception) or res is None:
+                continue
+
+            position, current_price = res
+            if current_price:
+                position.current_price = current_price
             
             # Mettre à jour P&L non réalisé
             position.unrealized_pnl = (
