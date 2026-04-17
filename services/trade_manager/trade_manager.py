@@ -263,7 +263,7 @@ class TradeManager:
         """
         Vérifie et met à jour toutes les positions ouvertes.
         
-        - Met à jour les prix actuels
+        - Met à jour les prix actuels (parallélisé)
         - Vérifie les trailing stops
         - Déclenche les exits si nécessaire
         """
@@ -274,15 +274,20 @@ class TradeManager:
         
         closed_count = 0
         
-        for position in positions:
-            # Récupérer le prix actuel
-            if not self.dry_run:
-                try:
-                    current_price = await self.clob.get_midpoint(position.token_id)
-                    if current_price:
-                        position.current_price = current_price
-                except:
-                    pass
+        # BOLT OPTIMIZATION: Fetch all prices concurrently to reduce cycle time
+        # This reduces time from O(N * latency) to O(latency)
+        prices = []
+        if not self.dry_run:
+            price_tasks = [self.clob.get_midpoint(p.token_id) for p in positions]
+            prices = await asyncio.gather(*price_tasks, return_exceptions=True)
+        else:
+            # In dry run, we use the current price already in the position object
+            prices = [None] * len(positions)
+
+        for position, current_price in zip(positions, prices):
+            # Mettre à jour le prix si la récupération a réussi
+            if not self.dry_run and not isinstance(current_price, Exception) and current_price:
+                position.current_price = current_price
             
             # Mettre à jour P&L non réalisé
             position.unrealized_pnl = (
