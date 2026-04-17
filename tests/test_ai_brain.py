@@ -234,8 +234,8 @@ class TestValidationAgent:
         adjusted = agent._apply_adjustments(validation, sample_context)
         
         assert adjusted["original_confidence"] == 0.8
-        assert adjusted["adjusted_confidence"] == 0.72  # 0.8 * 0.9
-        assert adjusted["should_proceed"] == True
+        assert adjusted["adjusted_confidence"] == pytest.approx(0.72)  # 0.8 * 0.9
+        assert adjusted["should_proceed"] is True
     
     def test_reject_recommendation(self, sample_context):
         """Test rejet par validation"""
