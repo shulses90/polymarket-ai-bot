@@ -4,6 +4,7 @@ Base Strategy - Classe abstraite pour toutes les stratégies
 Pattern commun pour les stratégies de trading.
 """
 
+import asyncio
 from abc import ABC, abstractmethod
 from typing import Optional, List, Dict, Any
 from dataclasses import dataclass, field
@@ -205,25 +206,43 @@ class StrategyManager:
         prediction: Optional[Prediction] = None,
     ) -> List[StrategySignal]:
         """
-        Évalue un marché avec toutes les stratégies actives.
+        Évalue un marché avec toutes les stratégies actives en parallèle.
         
         Returns:
             Liste des signaux générés
         """
-        signals = []
+        active_strategies = [
+            s for s in self.strategies.values()
+            if s.config.enabled
+        ]
         
-        for strategy in self.strategies.values():
-            if not strategy.config.enabled:
+        if not active_strategies:
+            return []
+
+        # Création des tâches pour évaluation parallèle
+        tasks = [
+            strategy.evaluate(market, prediction)
+            for strategy in active_strategies
+        ]
+
+        # Exécution parallèle avec asyncio.gather
+        # return_exceptions=True permet de ne pas bloquer si une stratégie échoue
+        results = await asyncio.gather(*tasks, return_exceptions=True)
+
+        signals = []
+        for i, result in enumerate(results):
+            if isinstance(result, Exception):
+                self.logger.error(f"Strategy {active_strategies[i].name} error: {result}")
                 continue
             
-            try:
-                signal = await strategy.evaluate(market, prediction)
-                if signal:
-                    signals.append(signal)
-            except Exception as e:
-                self.logger.error(f"Strategy {strategy.name} error: {e}")
+            if result:
+                signals.append(result)
         
         return signals
+
+    async def evaluate_all(self, market: Market, prediction: Optional[Prediction] = None) -> List[StrategySignal]:
+        """Alias pour evaluate_market (pour compatibilité avec les tests legacy)"""
+        return await self.evaluate_market(market, prediction)
     
     @property
     def active_strategies(self) -> List[str]:
