@@ -1,0 +1,3 @@
+## 2025-05-15 - Parallelizing Position Updates in TradeManager
+**Learning:** Sequential network calls for fetching midpoint prices of multiple positions (O(N)) is a significant bottleneck in the trading loop. Parallelizing these calls using `asyncio.gather(return_exceptions=True)` reduces the total cycle time for position updates by ~90% (e.g., from ~1.0s to ~0.1s for 10 positions with 100ms latency). Using `return_exceptions=True` ensures that a single failed API call does not crash the entire update cycle.
+**Action:** Always identify loops containing network I/O or expensive async operations and consider using `asyncio.gather` to execute them concurrently, especially when the operations are independent.
