@@ -111,10 +111,7 @@ Sois précis et génère des requêtes variées couvrant:
         social_keywords: List[str],
     ) -> Dict[str, Any]:
         """
-        Collecte les données depuis toutes les sources configurées.
-        
-        Pour l'instant, retourne des données simulées.
-        TODO: Implémenter les vrais appels API.
+        Collecte les données depuis toutes les sources configurées en parallèle.
         """
         collected = {
             "search_queries_used": search_queries,
@@ -123,29 +120,43 @@ Sois précis et génère des requêtes variées couvrant:
             "sources": {},
             "collected_at": datetime.now().isoformat(),
         }
-        
-        # Simulation de collecte par catégorie
+
+        # Préparer les tâches de collecte en parallèle
+        tasks = []
+        source_keys = []
+
+        # 1. Collecte par catégorie (conditionnelle)
         category = context.market_category.lower()
-        
         if category == "politics":
-            collected["sources"]["polling"] = await self._fetch_polling_data(context)
+            tasks.append(self._fetch_polling_data(context))
+            source_keys.append("polling")
         elif category == "crypto":
-            collected["sources"]["onchain"] = await self._fetch_crypto_data(context)
+            tasks.append(self._fetch_crypto_data(context))
+            source_keys.append("onchain")
         elif category == "sports":
-            collected["sources"]["sports"] = await self._fetch_sports_data(context)
-        
-        # News génériques (toujours collectées)
-        collected["sources"]["news"] = await self._fetch_news_data(
-            news_keywords,
-            context.market_question
-        )
-        
-        # Social (toujours collecté)
-        collected["sources"]["social"] = await self._fetch_social_data(
-            social_keywords,
-            context.market_question
-        )
-        
+            tasks.append(self._fetch_sports_data(context))
+            source_keys.append("sports")
+
+        # 2. News génériques (toujours collectées)
+        tasks.append(self._fetch_news_data(news_keywords, context.market_question))
+        source_keys.append("news")
+
+        # 3. Social (toujours collecté)
+        tasks.append(self._fetch_social_data(social_keywords, context.market_question))
+        source_keys.append("social")
+
+        # Exécuter toutes les collectes en parallèle
+        # return_exceptions=True permet de ne pas faire échouer tout le processus si une source échoue
+        results = await asyncio.gather(*tasks, return_exceptions=True)
+
+        # Traiter les résultats
+        for key, result in zip(source_keys, results):
+            if isinstance(result, Exception):
+                self.logger.error(f"Error collecting data from {key}: {result}")
+                collected["sources"][key] = {"status": "error", "message": str(result)}
+            else:
+                collected["sources"][key] = result
+
         return collected
     
     # ==========================================
