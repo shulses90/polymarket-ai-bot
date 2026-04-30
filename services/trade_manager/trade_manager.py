@@ -14,7 +14,7 @@ import uuid
 from services.polymarket.clob_client import CLOBAPIClient
 from services.state_manager import StateManager
 from config.config import get_trading_config, get_app_config
-from config.models import Signal, Order, Position, OrderSide, OrderType, PositionStatus
+from config.models import Signal, Order, Position, OrderType, PositionStatus
 
 logger = logging.getLogger(__name__)
 
@@ -259,9 +259,51 @@ class TradeManager:
                 error_message=str(e)
             )
     
+    async def _update_single_position(self, position: Position) -> bool:
+        """
+        Met à jour une seule position (récupération prix, P&L, trailing stops).
+
+        Returns:
+            True si la position a été fermée, False sinon.
+        """
+        # Récupérer le prix actuel
+        if not self.dry_run:
+            try:
+                # Optimisation: appel I/O asynchrone
+                current_price = await self.clob.get_midpoint(position.token_id)
+                if current_price:
+                    position.current_price = current_price
+            except Exception as e:
+                self.logger.warning(f"Error fetching price for {position.id}: {e}")
+
+        # Mettre à jour P&L non réalisé
+        position.unrealized_pnl = (
+            position.current_price - position.avg_entry_price
+        ) * position.size
+
+        # Mettre à jour le state
+        await self.state.update_position(position)
+
+        # Vérifier trailing stop
+        current_profit = position.unrealized_pnl
+        floor = self.state.get_trailing_floor(position.id)
+
+        if current_profit < floor:
+            # Trailing stop déclenché
+            self.logger.info(
+                f"Trailing stop triggered for {position.id}: "
+                f"profit={current_profit:.2f}, floor={floor:.2f}"
+            )
+            await self.close_position(position.id, reason="trailing_stop")
+            return True
+        else:
+            # Mettre à jour le trailing floor
+            await self.state.update_trailing_stop(position.id, current_profit)
+            return False
+
     async def check_and_update_positions(self) -> Dict[str, Any]:
         """
-        Vérifie et met à jour toutes les positions ouvertes.
+        Vérifie et met à jour toutes les positions ouvertes en parallèle.
         
         - Met à jour les prix actuels
         - Vérifie les trailing stops
@@ -272,41 +314,18 @@ class TradeManager:
         if not positions:
             return {"checked": 0, "closed": 0}
         
-        closed_count = 0
+        # ⚡ Optimisation Bolt: Exécution en parallèle pour réduire le temps de cycle.
+        # Au lieu de traiter chaque position séquentiellement (ce qui multiplie la latence réseau),
+        # nous lançons toutes les requêtes de prix simultanément.
+        tasks = [self._update_single_position(p) for p in positions]
+        results = await asyncio.gather(*tasks, return_exceptions=True)
         
-        for position in positions:
-            # Récupérer le prix actuel
-            if not self.dry_run:
-                try:
-                    current_price = await self.clob.get_midpoint(position.token_id)
-                    if current_price:
-                        position.current_price = current_price
-                except:
-                    pass
-            
-            # Mettre à jour P&L non réalisé
-            position.unrealized_pnl = (
-                position.current_price - position.avg_entry_price
-            ) * position.size
-            
-            # Mettre à jour le state
-            await self.state.update_position(position)
-            
-            # Vérifier trailing stop
-            current_profit = position.unrealized_pnl
-            floor = self.state.get_trailing_floor(position.id)
-            
-            if current_profit < floor:
-                # Trailing stop déclenché
-                self.logger.info(
-                    f"Trailing stop triggered for {position.id}: "
-                    f"profit={current_profit:.2f}, floor={floor:.2f}"
-                )
-                await self.close_position(position.id, reason="trailing_stop")
+        closed_count = 0
+        for res in results:
+            if isinstance(res, bool) and res:
                 closed_count += 1
-            else:
-                # Mettre à jour le trailing floor
-                await self.state.update_trailing_stop(position.id, current_profit)
+            elif isinstance(res, Exception):
+                self.logger.error(f"Error updating position: {res}")
         
         return {
             "checked": len(positions),
