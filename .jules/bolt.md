@@ -1,0 +1,3 @@
+## 2026-05-05 - Parallelized Position Updates in TradeManager
+**Learning:** Sequential async I/O in a loop (like fetching prices for each open position) is a major latency bottleneck that scales linearly with the number of positions. In this codebase, `TradeManager.check_and_update_positions` was performing sequential `await` calls for each position's midpoint price.
+**Action:** Use `asyncio.gather` to parallelize I/O-bound tasks in loops. Extracting the per-item logic into a helper method (`_update_single_position`) maintains readability while enabling concurrency. This reduced latency from O(N) to O(1) relative to number of positions (bounded by the slowest request).
