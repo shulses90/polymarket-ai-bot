@@ -224,6 +224,14 @@ class StrategyManager:
                 self.logger.error(f"Strategy {strategy.name} error: {e}")
         
         return signals
+
+    async def evaluate_all(
+        self,
+        market: Market,
+        prediction: Optional[Prediction] = None,
+    ) -> List[StrategySignal]:
+        """Alias for evaluate_market for backward compatibility"""
+        return await self.evaluate_market(market, prediction)
     
     @property
     def active_strategies(self) -> List[str]:
