@@ -1,0 +1,3 @@
+## 2026-05-10 - Parallelize position updates and optimize market scoring
+**Learning:** Sequential asynchronous I/O-bound operations (like multi-position price updates) are a major bottleneck that grows linearly with the number of items. Using `asyncio.gather` for these operations provides a significant speedup (e.g., 10x for 10 positions). Additionally, redundant computations inside sorting key functions (like list comprehensions) should be hoisted outside the loop to avoid unnecessary allocations.
+**Action:** Always look for sequential `await` calls in loops that can be parallelized with `asyncio.gather`. Pre-calculate constant values or lists outside of sorting keys.
