@@ -1,0 +1,3 @@
+## 2025-05-15 - Sequential I/O Bottleneck in Position Updates
+**Learning:** The position update cycle in `TradeManager.check_and_update_positions` was executing price fetches and state updates sequentially. With even modest latency (100ms) and a handful of positions, the cycle time would grow linearly, potentially causing the bot to miss fast market moves or delay execution of other critical tasks.
+**Action:** Always look for loops containing `await` calls that are independent of each other. Use `asyncio.gather` or `asyncio.TaskGroup` to parallelize these I/O-bound operations to keep the bot cycle time constant regardless of the number of items being processed.
