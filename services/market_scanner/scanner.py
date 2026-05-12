@@ -210,6 +210,9 @@ class MarketScanner:
         - Prix proche de 50% = plus d'incertitude = plus de valeur
         - Temps avant résolution modéré = sweet spot
         """
+        # Bolt optimization: move active_cats outside the inner function to avoid redundant allocation
+        active_cats = {MarketCategory(c) for c in self.trading_config.ACTIVE_CATEGORIES}
+
         def score(m: Market) -> float:
             s = 0.0
             
@@ -231,7 +234,6 @@ class MarketScanner:
                 s += 1.0
             
             # Bonus catégories configurées actives
-            active_cats = [MarketCategory(c) for c in self.trading_config.ACTIVE_CATEGORIES]
             if m.category in active_cats:
                 s += 1.5
             
