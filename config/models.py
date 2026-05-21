@@ -84,11 +84,19 @@ class Market:
         """Spread entre YES et NO (devrait être proche de 0)"""
         return abs((self.yes_price + self.no_price) - 1.0)
     
+    def get_time_to_resolution(self, now: Optional[datetime] = None) -> float:
+        """
+        Calcul le temps restant avant résolution en heures.
+        Permet de passer un timestamp pré-calculé pour optimiser les performances.
+        """
+        t = now or datetime.now()
+        delta = self.end_date - t
+        return delta.total_seconds() / 3600
+
     @property
     def time_to_resolution(self) -> float:
         """Temps restant avant résolution en heures"""
-        delta = self.end_date - datetime.now()
-        return delta.total_seconds() / 3600
+        return self.get_time_to_resolution()
 
 
 @dataclass

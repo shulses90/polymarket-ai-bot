@@ -76,7 +76,8 @@ class MarketScanner:
         Returns:
             ScanResult avec les marchés filtrés
         """
-        start_time = datetime.now()
+        now = datetime.now()
+        start_time = now
         
         self.logger.info(f"Starting market scan, categories={categories}")
         
@@ -91,21 +92,22 @@ class MarketScanner:
                 categories=categories,
                 min_volume_24h=min_volume_24h,
                 min_liquidity=min_liquidity,
+                now=now,
             )
             
             # Exclure les récemment analysés
             if exclude_analyzed:
-                filtered = self._exclude_recently_analyzed(filtered)
+                filtered = self._exclude_recently_analyzed(filtered, now=now)
             
             # Scorer et trier par priorité
-            scored = self._score_markets(filtered)
+            scored = self._score_markets(filtered, now=now)
             
             # Limiter
             final = scored[:max_markets]
             
             # Marquer comme scannés
             for m in final:
-                self._recently_scanned[m.id] = datetime.now()
+                self._recently_scanned[m.id] = now
             
             scan_time = (datetime.now() - start_time).total_seconds() * 1000
             
@@ -142,9 +144,11 @@ class MarketScanner:
         categories: Optional[List[MarketCategory]],
         min_volume_24h: float,
         min_liquidity: float,
+        now: Optional[datetime] = None,
     ) -> List[Market]:
         """Applique les filtres aux marchés"""
         filtered = []
+        now = now or datetime.now()
         
         for m in markets:
             # Catégorie
@@ -164,11 +168,11 @@ class MarketScanner:
                 continue
             
             # Pas terminé
-            if m.end_date <= datetime.now():
+            if m.end_date <= now:
                 continue
             
             # Pas trop proche de la résolution (min 1h)
-            if m.time_to_resolution < 1.0:
+            if m.get_time_to_resolution(now) < 1.0:
                 continue
             
             # Prix valides (pas 0 ou 1)
@@ -179,9 +183,14 @@ class MarketScanner:
         
         return filtered
     
-    def _exclude_recently_analyzed(self, markets: List[Market]) -> List[Market]:
+    def _exclude_recently_analyzed(
+        self,
+        markets: List[Market],
+        now: Optional[datetime] = None,
+    ) -> List[Market]:
         """Exclut les marchés analysés récemment"""
-        cutoff = datetime.now() - timedelta(minutes=self._scan_cooldown_minutes)
+        now = now or datetime.now()
+        cutoff = now - timedelta(minutes=self._scan_cooldown_minutes)
         
         result = []
         for m in markets:
@@ -189,7 +198,9 @@ class MarketScanner:
             
             # Aussi vérifier le state manager si disponible
             if self.state:
-                last_analyzed = self.state.state.analyzed_markets.get(m.id)
+                # Optimized access to state.state
+                state_obj = self.state.state
+                last_analyzed = state_obj.analyzed_markets.get(m.id)
                 if last_analyzed and last_analyzed > cutoff:
                     continue
             
@@ -200,7 +211,11 @@ class MarketScanner:
         
         return result
     
-    def _score_markets(self, markets: List[Market]) -> List[Market]:
+    def _score_markets(
+        self,
+        markets: List[Market],
+        now: Optional[datetime] = None,
+    ) -> List[Market]:
         """
         Calcule un score de priorité pour chaque marché.
         
@@ -210,6 +225,9 @@ class MarketScanner:
         - Prix proche de 50% = plus d'incertitude = plus de valeur
         - Temps avant résolution modéré = sweet spot
         """
+        now = now or datetime.now()
+        active_cats = {MarketCategory(c) for c in self.trading_config.ACTIVE_CATEGORIES}
+
         def score(m: Market) -> float:
             s = 0.0
             
@@ -224,14 +242,13 @@ class MarketScanner:
             s += uncertainty * 3.0  # Max 3 points
             
             # Temps avant résolution (préférer 1-7 jours)
-            hours = m.time_to_resolution
+            hours = m.get_time_to_resolution(now)
             if 24 <= hours <= 168:  # 1-7 jours
                 s += 2.0
             elif 6 <= hours < 24:  # 6h-1j
                 s += 1.0
             
             # Bonus catégories configurées actives
-            active_cats = [MarketCategory(c) for c in self.trading_config.ACTIVE_CATEGORIES]
             if m.category in active_cats:
                 s += 1.5
             
