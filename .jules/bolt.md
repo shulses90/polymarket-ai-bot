@@ -7,3 +7,7 @@
 ## 2024-05-13 - AsyncMock for awaited dependencies
 **Learning:** When unit testing async code, dependencies that are awaited (like `StateManager.update_position`) MUST be mocked using `AsyncMock`. Using `MagicMock` will result in `TypeError: object MagicMock can't be used in await expression`.
 **Action:** Use `unittest.mock.AsyncMock` for all async dependency mocks in the test suite.
+
+## 2026-05-22 - Pre-computing sets and hoisting syscalls in tight loops
+**Learning:** Re-creating lists or calling expensive syscalls like `datetime.now()` inside loops or sorting keys (which are called O(N log N) times) is a major hidden bottleneck. Moving them outside and using sets for O(1) lookups significantly improves performance.
+**Action:** Always hoist invariant expressions and syscalls out of loops. Use sets instead of lists for membership tests in hot paths.

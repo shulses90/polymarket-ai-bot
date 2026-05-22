@@ -219,22 +219,23 @@ class TestValidationAgent:
     
     def test_apply_adjustments(self, sample_context):
         """Test application des ajustements"""
+        import pytest
         agent = ValidationAgent()
-        
+
         sample_context.analysis_result = {
             "confidence_score": 0.8,
         }
-        
+
         validation = {
             "is_valid": True,
             "confidence_adjustment": 0.9,
             "recommendation": "APPROVE",
         }
-        
+
         adjusted = agent._apply_adjustments(validation, sample_context)
-        
+
         assert adjusted["original_confidence"] == 0.8
-        assert adjusted["adjusted_confidence"] == 0.72  # 0.8 * 0.9
+        assert adjusted["adjusted_confidence"] == pytest.approx(0.72)  # 0.8 * 0.9
         assert adjusted["should_proceed"] == True
     
     def test_reject_recommendation(self, sample_context):
