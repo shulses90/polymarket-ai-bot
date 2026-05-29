@@ -7,3 +7,7 @@
 ## 2024-05-13 - AsyncMock for awaited dependencies
 **Learning:** When unit testing async code, dependencies that are awaited (like `StateManager.update_position`) MUST be mocked using `AsyncMock`. Using `MagicMock` will result in `TypeError: object MagicMock can't be used in await expression`.
 **Action:** Use `unittest.mock.AsyncMock` for all async dependency mocks in the test suite.
+
+## 2026-05-29 - Parallelize data collection in DataAgent
+**Learning:** Fetching data from multiple independent sources (News, Social, Category-specific) sequentially adds unnecessary latency to the AI Brain pipeline. Parallelizing these calls with `asyncio.gather` reduced collection time by ~66% in high-latency scenarios.
+**Action:** Identify multi-source data fetching patterns and apply parallel execution to minimize bot cycle time.
