@@ -146,6 +146,31 @@ class TestDataAgent:
         assert "collecte" in system_prompt.lower() or "collect" in system_prompt.lower()
         assert sample_context.market_question in user_prompt
 
+    @pytest.mark.asyncio
+    async def test_data_agent_execute(self, sample_context):
+        """Test exécution complète du DataAgent avec mocks"""
+        agent = DataAgent()
+
+        # Mock call_llm
+        agent.call_llm = AsyncMock(return_value={
+            "search_queries": ["query1"],
+            "news_keywords": ["news1"],
+            "social_keywords": ["social1"]
+        })
+
+        # Mock fetchers
+        agent._fetch_crypto_data = AsyncMock(return_value={"status": "ok", "data": "crypto"})
+        agent._fetch_news_data = AsyncMock(return_value={"status": "ok", "data": "news"})
+        agent._fetch_social_data = AsyncMock(return_value={"status": "ok", "data": "social"})
+
+        result = await agent.execute(sample_context)
+
+        assert result.is_success
+        assert "onchain" in result.output["sources"]
+        assert "news" in result.output["sources"]
+        assert "social" in result.output["sources"]
+        assert sample_context.collected_data == result.output
+
 
 # ==========================================
 # RESEARCH AGENT TESTS
@@ -234,7 +259,7 @@ class TestValidationAgent:
         adjusted = agent._apply_adjustments(validation, sample_context)
         
         assert adjusted["original_confidence"] == 0.8
-        assert adjusted["adjusted_confidence"] == 0.72  # 0.8 * 0.9
+        assert adjusted["adjusted_confidence"] == pytest.approx(0.72)  # 0.8 * 0.9
         assert adjusted["should_proceed"] == True
     
     def test_reject_recommendation(self, sample_context):
