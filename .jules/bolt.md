@@ -7,3 +7,7 @@
 ## 2024-05-13 - AsyncMock for awaited dependencies
 **Learning:** When unit testing async code, dependencies that are awaited (like `StateManager.update_position`) MUST be mocked using `AsyncMock`. Using `MagicMock` will result in `TypeError: object MagicMock can't be used in await expression`.
 **Action:** Use `unittest.mock.AsyncMock` for all async dependency mocks in the test suite.
+
+## 2026-06-02 - Parallelize strategy evaluation in StrategyManager
+**Learning:** Sequential evaluation of multiple independent trading strategies is a major latency source. Using `asyncio.gather` with a `_safe_evaluate` wrapper allows concurrent execution while maintaining robust error isolation.
+**Action:** Identify and parallelize independent async operations that don't share state, specifically when looping over a collection of handlers or evaluators.
